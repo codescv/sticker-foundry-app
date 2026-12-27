@@ -13,6 +13,7 @@ import {
   pickUnassignedSlots,
   type CopywriteSuggestions,
 } from '../net/albumHelpers';
+import { hasReadyStickerAsset } from '../net/batchProgress';
 import { getSlotCaption, getSlotName } from '../net/slotLabels';
 import type { AlbumArtItem, AlbumMeta, StickerSlot } from '../net/types';
 import { getRuntime } from '../store/runtime';
@@ -193,11 +194,14 @@ export function ExportZipScreen() {
       }));
     }
     const slotCountOk = activeSlotIds.length === activeCapacity;
-    const slotQaOk =
-      albumValidation?.slot_results && albumValidation.slot_results.length > 0
-        ? albumValidation.slot_results.every((r) => r.qa_exportable?.ok !== false)
-        : albumValidation?.gifs_ok ?? activeSlotIds.length > 0;
-    const stickersOk = slotCountOk && slotQaOk;
+    const slotById = new Map(slots.map((s) => [s.id, s]));
+    const slotsReadyOk =
+      activeSlotIds.length > 0 &&
+      activeSlotIds.every((id) => {
+        const slot = slotById.get(id);
+        return slot ? hasReadyStickerAsset(slot) : true;
+      });
+    const stickersOk = slotCountOk && slotsReadyOk;
     const artOk = readyArtCount >= 6;
     const metaOk = computeMetaValidationOk(activeAlbum, albumValidation);
 
@@ -218,7 +222,7 @@ export function ExportZipScreen() {
         note: metaOk ? 'OK' : 'CHECK',
       },
     ];
-  }, [albumValidation, activeAlbum, activeSlotIds.length, activeCapacity, readyArtCount, t]);
+  }, [albumValidation, activeAlbum, activeSlotIds, activeCapacity, readyArtCount, slots, t]);
 
   const passCount = checkRows.filter((r) => r.ok).length;
 

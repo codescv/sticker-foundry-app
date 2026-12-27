@@ -1,8 +1,7 @@
-import { DEFECT_CHIPS, REFINE_CHIPS, type IntentTag } from '@sticker-foundry/protocol';
+import type { IntentTag } from '@sticker-foundry/protocol';
 import { useMemo, useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
-import { formatChipLabel } from '../i18n/chips';
 import { errorText } from '../i18n/errors';
 import { pickImages } from '../native/camera';
 import { hapticSuccess, hapticTap } from '../native/haptics';
@@ -19,8 +18,6 @@ interface AgentEmailScreenProps {
   candidateId?: string;
   targetRefId?: string;
 }
-
-const ALLOWED_CHIPS = new Set<string>([...DEFECT_CHIPS, ...REFINE_CHIPS]);
 
 const INTENT_CHIPS: Array<{ id: IntentTag; labelKey: 's5IntentRedraw' | 's5IntentExpression' | 's5IntentMatte' | 's5IntentProp' }> = [
   { id: 'redraw_keyframe', labelKey: 's5IntentRedraw' },
@@ -76,11 +73,6 @@ export function AgentEmailScreen({
   const [sending, setSending] = useState(false);
   const sendLockRef = useRef(false);
 
-  const rawDefects = [
-    ...(slot?.qa_issues ?? []),
-    ...(slot?.champion?.qa?.issues?.map((i) => i.code) ?? []),
-  ];
-  const defects = [...new Set(rawDefects)].filter((c) => ALLOWED_CHIPS.has(c));
   const repliedThread = threads.find((th) => th.status === 'replied') ?? threads[0] ?? null;
 
   const toggleIntent = (id: string) => {
@@ -128,7 +120,7 @@ export function AgentEmailScreen({
         ...(scope === 'slot' && slotId ? { slot_id: slotId } : {}),
         ...(scope === 'slot' && candidateId ? { candidate_id: candidateId } : {}),
         ...(scope === 'master' && targetRef?.id ? { target_ref_id: targetRef.id } : {}),
-        chips: defects,
+        chips: [],
         intent_tags: selectedIntents,
         note: note.trim(),
         subject: subject.trim() || defaultSubject,
@@ -208,15 +200,11 @@ export function AgentEmailScreen({
             <div style={{ fontSize: 11.5, color: 'var(--taupe)', marginTop: 2 }}>
               {activeProject?.name || ''}
             </div>
-            <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {scope === 'master' && <span className="info-pill">{t('s5MasterScopeTag')}</span>}
-              {defects.map((defect) => (
-                <span key={defect} className="warn-pill">
-                  <Icon name="alert" size={10} />
-                  <span>{formatChipLabel(defect, t)}</span>
-                </span>
-              ))}
-            </div>
+            {scope === 'master' && (
+              <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <span className="info-pill">{t('s5MasterScopeTag')}</span>
+              </div>
+            )}
           </div>
         </section>
 

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
 import { SwipeDismissBanner } from '../components/SwipeDismissBanner';
-import { formatChipLabel } from '../i18n/chips';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import {
@@ -19,7 +18,7 @@ import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
 import { useT, useUiStore } from '../store/uiStore';
 
-type BoardFilter = 'all' | 'pass' | 'warn' | 'gen';
+type BoardFilter = 'all' | 'ready' | 'gen' | 'draft';
 
 interface SlotCommentWithSlot extends SlotComment {
   slot: StickerSlot;
@@ -109,23 +108,27 @@ export function StickerBoardScreen() {
   }, [activeProjectId, pendingSlotThreads.length, refreshSlotsOnly, refreshThreads]);
 
   const counts = useMemo(() => {
-    let pass = 0;
-    let warn = 0;
+    let ready = 0;
     let gen = 0;
+    let draft = 0;
     let openComments = 0;
     for (const s of slots) {
       const k = resolveBoardSlotStatus(s, pendingSlotIds);
-      if (k === 'pass') pass += 1;
-      else if (k === 'warn') warn += 1;
+      if (k === 'ready') ready += 1;
       else if (k === 'gen') gen += 1;
+      else draft += 1;
       openComments += s.open_comments ?? 0;
     }
-    return { all: slots.length, pass, warn, gen, openComments };
+    return { all: slots.length, ready, gen, draft, openComments };
   }, [slots, pendingSlotIds]);
 
   const filteredSlots = useMemo(() => {
     if (filter === 'all') return slots;
-    return slots.filter((s) => resolveBoardSlotStatus(s, pendingSlotIds) === filter);
+    return slots.filter((s) => {
+      const k = resolveBoardSlotStatus(s, pendingSlotIds);
+      if (filter === 'draft') return k === 'draft' || k === 'failed';
+      return k === filter;
+    });
   }, [slots, filter, pendingSlotIds]);
 
   const repliedThreads = threads.filter((th) => th.status === 'replied' && th.scope === 'slot');
@@ -139,8 +142,8 @@ export function StickerBoardScreen() {
     ? latestBatch.done ??
       (latestBatch.job_counts && jobCountsTotal > 0
         ? (latestBatch.job_counts.succeeded ?? 0)
-        : counts.pass)
-    : counts.pass;
+        : counts.ready)
+    : counts.ready;
   const batchCancelled = latestBatch?.state === 'cancelled';
   const batchCompleted = latestBatch ? isBatchCompleted(latestBatch) : false;
   const pct =
@@ -224,17 +227,6 @@ export function StickerBoardScreen() {
     }
   };
 
-  const handleQuickFixQa = async () => {
-    if (!activeProjectId) return;
-    try {
-      await getRuntime().api.quickFixProjectQa(activeProjectId);
-      showToast(t('s3QuickFixBtn'), 'mint');
-      await refreshProjectData(activeProjectId);
-    } catch (err) {
-      showToast(errorText(err, t), 'danger');
-    }
-  };
-
   const handleConfirmCancelTask = async () => {
     if (!activeProjectId || !confirmCancelKind || cancellingTask) return;
     setCancellingTask(true);
@@ -290,7 +282,7 @@ export function StickerBoardScreen() {
         </div>
       </header>
 
-      {/* Active Agent Quality-Gated Generation / Revision Banner */}
+      {/* Active Agent Generation / Revision Banner */}
       {agentBatchProgress && (
         <section
           className="card"
@@ -412,7 +404,7 @@ export function StickerBoardScreen() {
               { id: 'keyframe', label: t('s3StageKeyframe') },
               { id: 'video', label: t('s3StageVideo') },
               { id: 'matte', label: t('s3StageMatte') },
-              { id: 'qa', label: t('s3StageQa') },
+              { id: 'assemble', label: t('s3StageAssemble') },
             ].map((st, idx) => {
               const cls = batchCancelled
                 ? 'todo'
@@ -433,46 +425,40 @@ export function StickerBoardScreen() {
         </SwipeDismissBanner>
       )}
 
-      {/* QA Filter Pills */}
-      <div className="s3-filters">
+      {/* Status Filter Pills */}
+      <div className="s3-filters" data-testid="board-filters">
         <button
           type="button"
           className={`filter-pill${filter === 'all' ? ' active' : ''}`}
           onClick={() => setFilter('all')}
+          data-testid="board-filter-all"
         >
           {t('s3FilterAll', { count: counts.all })}
         </button>
         <button
           type="button"
-          className={`filter-pill${filter === 'pass' ? ' active' : ''}`}
-          onClick={() => setFilter('pass')}
+          className={`filter-pill${filter === 'ready' ? ' active' : ''}`}
+          onClick={() => setFilter('ready')}
+          data-testid="board-filter-ready"
         >
-          {t('s3FilterPass', { count: counts.pass })}
-        </button>
-        <button
-          type="button"
-          className={`filter-pill warn${filter === 'warn' ? ' active' : ''}`}
-          onClick={() => setFilter('warn')}
-        >
-          {t('s3FilterWarn', { count: counts.warn })}
+          {t('s3FilterReady', { count: counts.ready })}
         </button>
         <button
           type="button"
           className={`filter-pill info${filter === 'gen' ? ' active' : ''}`}
           onClick={() => setFilter('gen')}
+          data-testid="board-filter-gen"
         >
           {t('s3FilterGen', { count: counts.gen })}
         </button>
-        {counts.warn > 0 && (
-          <button
-            type="button"
-            className="filter-pill"
-            style={{ borderColor: 'var(--persimmon-ring)', color: 'var(--persimmon-deep)' }}
-            onClick={() => void handleQuickFixQa()}
-          >
-            {t('s3QuickFixBtn')}
-          </button>
-        )}
+        <button
+          type="button"
+          className={`filter-pill${filter === 'draft' ? ' active' : ''}`}
+          onClick={() => setFilter('draft')}
+          data-testid="board-filter-draft"
+        >
+          {t('s3FilterDraft', { count: counts.draft })}
+        </button>
       </div>
 
       {/* 2-Column Clean Sticker Grid (tap any card for large GIF + Fine-Tune + Comment inside) */}
@@ -495,8 +481,6 @@ export function StickerBoardScreen() {
                 (slot.candidate_count ?? 0) > 1 ||
                 (slot.candidates && slot.candidates.length > 1),
             );
-            const firstQaIssue =
-              slot.qa_issues?.[0] || slot.champion?.qa?.issues?.[0]?.code;
             const progress = resolveSlotProgressPct(slot);
             const stageKey = resolveSlotStageKey(slot);
             const stageLabel =
@@ -504,8 +488,8 @@ export function StickerBoardScreen() {
                 ? t('s3StageVideo')
                 : stageKey === 'matte'
                   ? t('s3StageMatte')
-                  : stageKey === 'qa'
-                    ? t('s3StageQa')
+                  : stageKey === 'assemble'
+                    ? t('s3StageAssemble')
                     : t('s3StageKeyframe');
             const openCount = slot.open_comments ?? 0;
 
@@ -521,7 +505,7 @@ export function StickerBoardScreen() {
             return (
               <div
                 key={slot.id}
-                className={`stk-card${st === 'warn' ? ' warn' : st === 'gen' ? ' gen' : ''}`}
+                className={`stk-card${st === 'gen' ? ' gen' : ''}`}
                 data-testid={`board-card-${slot.id}`}
               >
                 <button
@@ -538,38 +522,20 @@ export function StickerBoardScreen() {
                       #{String(slot.ordinal ?? slot.ord ?? idx + 1).padStart(2, '0')}
                     </span>
 
-                    {st === 'pass' && !isAgentPending && (
-                      <span className="qa-pill pass">
-                        <Icon name="check" size={9} strokeWidth={3} />
-                        <span>{t('s3QaPass')}</span>
-                      </span>
-                    )}
                     {isAgentPending && st !== 'gen' && (
-                      <span className="qa-pill gen" data-testid={`card-agent-pending-${slot.id}`}>
+                      <span className="status-pill gen" data-testid={`card-agent-pending-${slot.id}`}>
                         <Icon name="spinner" size={9} />
                         <span>{t('s3AgentSlotPending')}</span>
                       </span>
                     )}
-                    {st === 'warn' && !isAgentPending && (
-                      <span className="qa-pill warn">
-                        <Icon name="alert" size={9} strokeWidth={2.6} />
-                        <span>{formatChipLabel(firstQaIssue, t)}</span>
-                      </span>
-                    )}
                     {st === 'gen' && (
-                      <span className="qa-pill gen">{t('s3QaGen')}</span>
+                      <span className="status-pill gen">{t('s3StatusGen')}</span>
+                    )}
+                    {st === 'failed' && !isAgentPending && (
+                      <span className="status-pill failed">{t('s3StatusFailed')}</span>
                     )}
                     {st === 'draft' && (
-                      <span
-                        className="qa-pill"
-                        style={{
-                          background: '#F3EDE4',
-                          color: 'var(--taupe)',
-                          border: '1px solid #E5D9C8',
-                        }}
-                      >
-                        {t('s3QaDraft')}
-                      </span>
+                      <span className="status-pill draft">{t('s3StatusDraft')}</span>
                     )}
 
                     {st === 'gen' ? (

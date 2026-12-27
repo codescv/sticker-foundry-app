@@ -102,7 +102,7 @@ export function KeyframePickModal({ slotId, candidateId }: KeyframePickModalProp
               >
                 <div className="stk-mat dot-mat">
                   {kf.recommended && (
-                    <span className="qa-pill pass">
+                    <span className="status-pill pass">
                       <Icon name="sparkle" size={10} />
                       TOP
                     </span>

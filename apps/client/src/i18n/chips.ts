@@ -13,16 +13,16 @@ const REFINE_KEY_MAP = new Map<string, I18nKey>(
 
 /**
  * Resolves any protocol defect or refine chip code to a localized display label.
- * Never returns raw internal snake_case enum strings; unknown codes fall back to `s3QaWarn`.
+ * Never returns raw internal snake_case enum strings; unknown codes fall back to `s3ChipFallback`.
  */
 export function formatChipLabel(code: string | null | undefined, t: TranslateFn): string {
-  if (!code) return t('s3QaWarn');
+  if (!code) return t('s3ChipFallback');
   const trimmed = code.trim();
   const defectKey = DEFECT_KEY_MAP.get(trimmed);
   if (defectKey) return t(defectKey);
   const refineKey = REFINE_KEY_MAP.get(trimmed);
   if (refineKey) return t(refineKey);
-  return t('s3QaWarn');
+  return t('s3ChipFallback');
 }
 
 export function getChipI18nKey(code: string): I18nKey | null {

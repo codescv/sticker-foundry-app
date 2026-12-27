@@ -274,8 +274,17 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
     await expect(page.getByTestId('confirm-cancel-task-modal')).toBeHidden();
     await expect(page.getByTestId('cancel-batch-btn')).toHaveCount(0);
   }
-  // Verify QA defect codes are localized and keyframe banner is absent
+  // Verify all QA UI elements (filters, defect badges, Quick-Fix QA, QA stage) and keyframe banner are absent
   await expect(page.getByTestId('screen-board')).not.toContainText('white_rim');
+  await expect(page.getByTestId('screen-board')).not.toContainText('质检');
+  await expect(page.getByTestId('screen-board')).not.toContainText('一键修复异常');
+  await expect(page.getByTestId('screen-board')).not.toContainText('白边预警');
+  await expect(page.getByTestId('screen-board')).not.toContainText('待微调');
+  await expect(page.locator('.qa-pill')).toHaveCount(0);
+  await expect(page.getByTestId('board-filter-all')).toBeVisible();
+  await expect(page.getByTestId('board-filter-ready')).toBeVisible();
+  await expect(page.getByTestId('board-filter-gen')).toBeVisible();
+  await expect(page.getByTestId('board-filter-draft')).toBeVisible();
   await expect(page.getByTestId('accept-top-banner')).toHaveCount(0);
   // External Fine-Tune and Comment buttons are removed from Board cards
   await expect(page.locator('[data-testid^="finetune-btn-"]')).toHaveCount(0);

@@ -55,8 +55,8 @@ describe('i18n parity, protocol chip coverage, localized errors & zero-emoji inv
         expect(label).not.toBe(code);
       }
       // Unknown raw codes never leak raw snake_case strings
-      expect(formatChipLabel('unknown_internal_code', t)).toBe(t('s3QaWarn'));
-      expect(formatChipLabel(undefined, t)).toBe(t('s3QaWarn'));
+      expect(formatChipLabel('unknown_internal_code', t)).toBe(t('s3ChipFallback'));
+      expect(formatChipLabel(undefined, t)).toBe(t('s3ChipFallback'));
     }
   });
 
@@ -113,8 +113,9 @@ describe('i18n parity, protocol chip coverage, localized errors & zero-emoji inv
     expect(violations).toEqual([]);
   });
 
-  it('never exposes email/mail wording in creative studio copy or hardcoded fur/accessory copy', () => {
+  it('never exposes email/mail wording, QA wording, or hardcoded fur/accessory copy', () => {
     const emailRe = /邮件|发信|邮箱|回信|收件|\b(e-?mail|gmail|mail)\b|メール|宛先/i;
+    const qaRe = /质检|品質検査|品質チェック|品質確認|\bQA\b/;
     const forbiddenCopyRe = /毛色|配饰特征/;
     const violations: string[] = [];
     for (const loc of SUPPORTED_LOCALES) {
@@ -123,6 +124,9 @@ describe('i18n parity, protocol chip coverage, localized errors & zero-emoji inv
         // Settings App Feedback keys (`appFeedback*`) explicitly open the device's mail composer.
         if (!key.startsWith('appFeedback') && emailRe.test(val)) {
           violations.push(`${loc}.${key} exposes email wording: "${val}"`);
+        }
+        if (qaRe.test(val)) {
+          violations.push(`${loc}.${key} exposes QA wording: "${val}"`);
         }
         if (forbiddenCopyRe.test(val)) {
           violations.push(`${loc}.${key} contains non-generic copy: "${val}"`);

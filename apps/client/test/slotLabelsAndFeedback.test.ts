@@ -156,7 +156,7 @@ describe('Android APK updater helpers', () => {
     expect(res.apkSizeBytes).toBe(9876543);
     expect(res.apkUrl).toContain('github.com');
     expect(res.sha256SumsUrl).toContain('SHA256SUMS.txt');
-    expect(APP_VERSION).toBe('0.1.15');
+    expect(APP_VERSION).toBe('0.1.16');
   });
 });
 
@@ -238,10 +238,11 @@ describe('Board batch progress & GIF preview helpers', () => {
     expect(isBatchCompleted({ state: 'running' })).toBe(false);
   });
 
-  it('derives Board stage index accurately instead of sticking on QA (3)', () => {
+  it('derives Board stage index accurately and maps legacy qa/assemble stages to index 3', () => {
     expect(resolveBatchStageIndex({ state: 'succeeded' }, [])).toBe(4);
     expect(resolveBatchStageIndex({ state: 'running' }, [])).toBe(0);
     expect(resolveBatchStageIndex({ state: 'running', stage: 'matte' }, [])).toBe(2);
+    expect(resolveBatchStageIndex({ state: 'running', stage: 'qa' }, [])).toBe(3);
     expect(
       resolveBatchStageIndex({ state: 'running' }, [
         { status: 'running', stage: 'video' },
@@ -279,7 +280,7 @@ describe('Board batch progress & GIF preview helpers', () => {
     expect(resolveGifPreviewUrl({ gif240_url: '/m/a240.gif' }, null)).toBe('/m/a240.gif');
   });
 
-  it('classifies ungenerated idea slots as draft and in_progress/active_job slots as gen', () => {
+  it('classifies ungenerated idea slots as draft, active jobs as gen, and ready assets as ready regardless of QA metadata', () => {
     expect(resolveBoardSlotStatus({ id: 's_idea', caption: '早安', status: 'idea', champion: null })).toBe('draft');
     expect(
       resolveBoardSlotStatus(
@@ -297,7 +298,17 @@ describe('Board batch progress & GIF preview helpers', () => {
         },
         new Set(['s_ready']),
       ),
-    ).toBe('pass');
+    ).toBe('ready');
+    expect(
+      resolveBoardSlotStatus({
+        id: 's_qa_warn_ignored',
+        caption: '早安',
+        status: 'review',
+        qa_status: 'warn',
+        qa_issues: ['white_rim'],
+        champion: { id: 'c1', seq: 1, status: 'ready', gif240_url: '/m/a.gif', qa_verdict: 'fail' },
+      }),
+    ).toBe('ready');
     expect(
       resolveBoardSlotStatus({
         id: 's_inprog',
@@ -323,7 +334,7 @@ describe('Board batch progress & GIF preview helpers', () => {
         champion: null,
         latest_candidate: { id: 'c1', seq: 1, status: 'failed' },
       }),
-    ).toBe('warn');
+    ).toBe('failed');
     expect(
       resolveBoardSlotStatus({
         id: 's_ready',
@@ -331,7 +342,7 @@ describe('Board batch progress & GIF preview helpers', () => {
         status: 'review',
         champion: { id: 'c1', seq: 1, status: 'ready', gif240_url: '/m/a.gif', qa_verdict: 'pass' },
       }),
-    ).toBe('pass');
+    ).toBe('ready');
 
     expect(resolveSlotProgressPct({ active_job: { id: 'j1', kind: 'kf_start', state: 'running', progress: 0 } })).toBe(15);
     expect(resolveSlotProgressPct({ active_job: { id: 'j2', kind: 'video_i2v', state: 'running', progress: 0 } })).toBe(58);

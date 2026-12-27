@@ -13,9 +13,9 @@ const ACTIVE_JOB_COUNT_KEYS = ['waiting', 'queued', 'running', 'gated', 'needs_c
 
 const ACTIVE_JOB_STATES = new Set(['waiting', 'queued', 'running', 'gated', 'needs_consent']);
 
-export type BoardSlotKind = 'pass' | 'warn' | 'gen' | 'draft';
+export type BoardSlotKind = 'ready' | 'gen' | 'failed' | 'draft';
 
-export const BOARD_STAGE_ORDER = ['keyframe', 'video', 'matte', 'qa'] as const;
+export const BOARD_STAGE_ORDER = ['keyframe', 'video', 'matte', 'assemble'] as const;
 
 export function hasReadyStickerAsset(slot: StickerSlot): boolean {
   const champ = slot.champion;
@@ -40,11 +40,11 @@ export function hasReadyStickerAsset(slot: StickerSlot): boolean {
 }
 
 /**
- * Accurately classifies a Board slot across real Studio and mobile states:
- * - `'gen'` when an active job, `'building'` candidate, or `'in_progress'`/`'running'`/`'queued'` state is active.
- * - `'warn'` when generation failed without a ready asset, or QA verdict is `'warn'`/`'fail'` / has issues.
- * - `'draft'` when untouched (`'idea'`/`'draft'`) with zero ready candidates (never misclassified as `'pass'`).
- * - `'pass'` only when a ready sticker exists with passing/unknown QA.
+ * Classifies a Board slot purely by generation lifecycle (without heuristic QA verdicts):
+ * - `'gen'` when an active job, `'building'` candidate, or pending Agent task (without ready asset) is running.
+ * - `'failed'` when generation failed without producing a ready asset.
+ * - `'draft'` when untouched (`'idea'`/`'draft'`) with zero ready candidates.
+ * - `'ready'` whenever a ready sticker asset exists.
  */
 export function resolveBoardSlotStatus(
   slot: StickerSlot,
@@ -78,31 +78,23 @@ export function resolveBoardSlotStatus(
 
   if (!hasReady) {
     if (slotStatus === 'failed' || latestStatus === 'failed' || champStatus === 'failed') {
-      return 'warn';
+      return 'failed';
     }
     return 'draft';
   }
 
-  const qa =
-    slot.qa_status ||
-    slot.champion?.effective_qa_verdict ||
-    slot.champion?.qa_verdict ||
-    slot.champion?.qa_status ||
-    slot.latest_candidate?.effective_qa_verdict ||
-    slot.latest_candidate?.qa_verdict;
-  const issueCount =
-    (slot.qa_issues?.length ?? 0) + (slot.champion?.qa?.issues?.length ?? 0);
-  if (qa === 'warn' || qa === 'fail' || issueCount > 0) return 'warn';
-  return 'pass';
+  return 'ready';
 }
 
 export function resolveSlotStageKey(
   slot: Pick<StickerSlot, 'stage' | 'active_job'>,
-): 'keyframe' | 'video' | 'matte' | 'qa' {
+): 'keyframe' | 'video' | 'matte' | 'assemble' {
   const raw = (slot.active_job?.kind || slot.stage || '').trim().toLowerCase();
   if (raw.includes('vid') || raw.includes('motion') || raw === 'pad') return 'video';
   if (raw.includes('mat') || raw.includes('chroma') || raw === 'inspect' || raw === 'puppet') return 'matte';
-  if (raw.includes('qa') || raw.includes('assemble') || raw.includes('derive') || raw.includes('audit')) return 'qa';
+  if (raw.includes('assemble') || raw.includes('derive') || raw.includes('audit') || raw.includes('qa')) {
+    return 'assemble';
+  }
   return 'keyframe';
 }
 
@@ -125,7 +117,7 @@ export function resolveSlotProgressPct(
 }
 
 /**
- * Board progress banner tracks sticker generation/QA batches only,
+ * Board progress banner tracks sticker generation batches only,
  * never Character tab master runs (`master`, `master_ideate`, `master_refine`).
  */
 export function isBoardBatch(batch: Pick<BatchSummary, 'kind'>): boolean {
@@ -154,7 +146,7 @@ export function isBatchCompleted(batch: Pick<BatchSummary, 'state' | 'job_counts
 
 /**
  * Returns 4 when batch is completed (all 4 stages done), otherwise 0..3 for active stage.
- * Avoids falsely sticking on index 3 ('qa') when Studio omits `batch.stage`.
+ * Avoids falsely sticking on index 3 ('assemble') when Studio omits `batch.stage`.
  */
 export function resolveBatchStageIndex(
   batch: Pick<BatchSummary, 'stage' | 'state' | 'job_counts'>,
@@ -162,7 +154,10 @@ export function resolveBatchStageIndex(
 ): number {
   if (isBatchCompleted(batch)) return BOARD_STAGE_ORDER.length;
   if (batch.stage) {
-    const idx = BOARD_STAGE_ORDER.indexOf(batch.stage as (typeof BOARD_STAGE_ORDER)[number]);
+    const rawStage = batch.stage.trim().toLowerCase();
+    const normalized =
+      rawStage === 'qa' || rawStage === 'audit' || rawStage === 'derive' ? 'assemble' : rawStage;
+    const idx = BOARD_STAGE_ORDER.indexOf(normalized as (typeof BOARD_STAGE_ORDER)[number]);
     if (idx >= 0) return idx;
   }
   let earliest: number = BOARD_STAGE_ORDER.length;
@@ -176,7 +171,7 @@ export function resolveBatchStageIndex(
     else if (stage.includes('vid') || stage.includes('motion') || stage === 'pad') earliest = Math.min(earliest, 1);
     else if (stage.includes('mat') || stage.includes('chroma') || stage === 'inspect' || stage === 'puppet') {
       earliest = Math.min(earliest, 2);
-    } else if (stage.includes('qa') || stage.includes('assemble') || stage.includes('derive') || stage.includes('audit')) {
+    } else if (stage.includes('assemble') || stage.includes('derive') || stage.includes('audit') || stage.includes('qa')) {
       earliest = Math.min(earliest, 3);
     }
   }

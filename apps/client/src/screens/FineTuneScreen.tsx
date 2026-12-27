@@ -119,8 +119,8 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
       ? t('s3StageVideo')
       : genStageKey === 'matte'
         ? t('s3StageMatte')
-        : genStageKey === 'qa'
-          ? t('s3StageQa')
+        : genStageKey === 'assemble'
+          ? t('s3StageAssemble')
           : t('s3StageKeyframe');
   const openCommentsCount = slot?.open_comments ?? 0;
 
