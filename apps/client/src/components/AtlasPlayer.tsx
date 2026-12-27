@@ -49,7 +49,10 @@ export function AtlasPlayer({
     const ctx = canvasRef.current.getContext('2d');
     if (!ctx) return;
 
-    const frameCount = Math.max(1, meta.frames || 1);
+    const frameCount = Math.max(
+      1,
+      meta.frames || meta.n || (Array.isArray(meta.delays_ms) ? meta.delays_ms.length : 0) || 1,
+    );
     const cols = Math.max(1, meta.cols || frameCount);
     const cellW = meta.w || Math.floor(image.naturalWidth / cols);
     const cellH = meta.h || image.naturalHeight;

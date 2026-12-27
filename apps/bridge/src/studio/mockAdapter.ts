@@ -1700,6 +1700,34 @@ export function createMockStudioAdapter(): MockStudioAdapter {
       );
     }
 
+    if ((m = /^\/api\/candidates\/([^/]+)$/.exec(pathname)) && method === 'DELETE') {
+      const c = candidates.get(m[1]);
+      if (!c) return err(404, 'NOT_FOUND', `Candidate not found: ${m[1]}`);
+      const s = slots.get(c.slot_id);
+      candidates.delete(c.id);
+      let nextChampId: string | null = s?.champion_id ?? null;
+      if (s && s.champion_id === c.id) {
+        const replacement = [...candidates.values()]
+          .filter((other) => other.slot_id === s.id && other.status === 'ready')
+          .sort((a, b) => b.seq - a.seq)[0];
+        nextChampId = replacement?.id ?? null;
+        s.champion_id = nextChampId;
+      }
+      if (s) {
+        pushEvent('slot.updated', s.project_id, s.id, {
+          slot_id: s.id,
+          deleted_candidate_id: c.id,
+          champion_id: nextChampId,
+        });
+      }
+      return ok({
+        deleted: true,
+        candidate_id: c.id,
+        slot_id: c.slot_id,
+        champion_id: nextChampId,
+      });
+    }
+
     if ((m = /^\/api\/candidates\/([^/]+)\/(keyframes\/select|quick-fix|audit|reject)$/.exec(pathname)) && method === 'POST') {
       const c = candidates.get(m[1]);
       if (!c) return err(404, 'NOT_FOUND', `Candidate not found: ${m[1]}`);

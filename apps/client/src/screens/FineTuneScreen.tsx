@@ -489,6 +489,24 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
         </div>
 
         <div className="header-actions" style={{ gap: 6 }}>
+          {((slot?.candidate_count ?? 0) > 1 || (slot?.candidates?.length ?? 0) > 1) && (
+            <button
+              type="button"
+              className="safe-pill"
+              style={{ padding: '4px 8px', fontSize: 11 }}
+              data-testid="finetune-open-pk-btn"
+              onClick={() => {
+                void hapticTap();
+                pushSubScreen({
+                  type: 'version-pk',
+                  slotId,
+                  leftId: resolvedCandidateId || undefined,
+                });
+              }}
+            >
+              <span>PK ({Math.max(2, slot?.candidate_count ?? slot?.candidates?.length ?? 2)})</span>
+            </button>
+          )}
           <button
             type="button"
             className="icon-btn sm"

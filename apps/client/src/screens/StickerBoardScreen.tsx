@@ -515,7 +515,14 @@ export function StickerBoardScreen() {
                         })
                       }
                     >
-                      {t('s3ActionPk', { seq: repliedThread?.new_seq ?? (champion?.seq ?? 1) + 1 })}
+                      {repliedThread?.new_seq
+                        ? t('s3ActionPk', { seq: repliedThread.new_seq })
+                        : t('s3ActionPkVersions', {
+                            count: Math.max(
+                              2,
+                              slot.candidate_count ?? slot.candidates?.length ?? 2,
+                            ),
+                          })}
                     </button>
                   </div>
                 )}

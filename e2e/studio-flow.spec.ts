@@ -205,9 +205,27 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
   await expect(goPkBtn).toBeVisible();
   await goPkBtn.click();
 
-  // 6. Version PK Modal -> back to Fine-Tune -> back to Board -> send all pending comments
+  // 6. Version PK Modal (All Versions + Live GIFs + Delete non-adopted version)
   await expect(page.getByTestId('screen-version-pk')).toBeVisible();
+  await expect(page.getByTestId('pk-gif-left')).toBeVisible();
+  await expect(page.getByTestId('pk-gif-right')).toBeVisible();
+  await expect(page.getByTestId('pk-all-versions')).toBeVisible();
+  const initialVerCount = await page.locator('[data-testid^="pk-version-item-"]').count();
+  expect(initialVerCount).toBeGreaterThanOrEqual(2);
+  // Every non-adopted version has a delete button; adopted champion does not (so deleteCount === total - 1)
+  await expect(page.locator('[data-testid^="pk-delete-ver-"]')).toHaveCount(initialVerCount - 1);
+
+  // Adopt right -> returns to Fine-Tune, then re-open PK via header button and delete the old non-adopted version
   await page.getByTestId('pk-adopt-right-btn').click();
+  await expect(page.getByTestId('screen-fine-tune')).toBeVisible();
+  await page.getByTestId('finetune-open-pk-btn').click();
+  await expect(page.getByTestId('screen-version-pk')).toBeVisible();
+  await page.locator('[data-testid^="pk-delete-ver-"]').first().click();
+  await expect(page.getByTestId('confirm-delete-ver-modal')).toBeVisible();
+  await page.getByTestId('confirm-delete-ver-btn').click();
+  await expect(page.getByTestId('confirm-delete-ver-modal')).toBeHidden();
+  await expect(page.locator('[data-testid^="pk-version-item-"]')).toHaveCount(initialVerCount - 1);
+  await page.getByTestId('pk-back-btn').click();
   await expect(page.getByTestId('screen-fine-tune')).toBeVisible();
   await page.getByTestId('finetune-back-btn').click();
 

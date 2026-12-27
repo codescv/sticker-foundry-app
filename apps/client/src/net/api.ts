@@ -553,6 +553,14 @@ export class StudioApiClient {
     return data;
   }
 
+  async deleteCandidate(cid: string): Promise<{ deleted: boolean; candidate_id: string }> {
+    const { data } = await this.call<{ deleted: boolean; candidate_id: string }>({
+      method: 'DELETE',
+      path: `/api/candidates/${encodeURIComponent(cid)}`,
+    });
+    return data;
+  }
+
   async undoPk(pkId: string): Promise<unknown> {
     const { data } = await this.call({
       method: 'POST',
