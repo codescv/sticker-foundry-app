@@ -277,7 +277,19 @@ export interface StickerSlot {
 export interface BatchSummary {
   id: string;
   project_id?: string;
-  state: 'queued' | 'running' | 'awaiting_pick' | 'done' | 'completed' | 'cancelled' | 'failed' | string;
+  kind?: string;
+  state:
+    | 'queued'
+    | 'running'
+    | 'awaiting_pick'
+    | 'needs_consent'
+    | 'succeeded'
+    | 'partial'
+    | 'done'
+    | 'completed'
+    | 'cancelled'
+    | 'failed'
+    | string;
   total?: number;
   done?: number;
   awaiting_pick?: number;
@@ -298,7 +310,8 @@ export interface AtlasResponse {
     h: number;
     cols: number;
     rows: number;
-    frames: number;
+    frames?: number;
+    n?: number;
     delays_ms: number[];
     band_top_480?: number;
   };

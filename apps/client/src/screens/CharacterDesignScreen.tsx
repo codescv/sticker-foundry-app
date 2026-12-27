@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
 import { SwipeDismissBanner } from '../components/SwipeDismissBanner';
@@ -15,6 +15,7 @@ import { useT, useUiStore } from '../store/uiStore';
 
 const ACTIVE_JOB_STATES = new Set(['waiting', 'queued', 'running', 'gated', 'needs_consent']);
 const TERMINAL_JOB_STATES = new Set(['succeeded', 'failed', 'cancelled', 'interrupted', 'blocked_safety']);
+const AI_THINK_TIMEOUT_MS = 180_000;
 
 interface NormalizedThinkOption {
   id: string;
@@ -117,6 +118,7 @@ export function CharacterDesignScreen() {
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
   const [requirement, setRequirement] = useState('');
   const [thinkingAi, setThinkingAi] = useState(false);
+  const [thinkElapsedSec, setThinkElapsedSec] = useState(0);
   const [thinkOptions, setThinkOptions] = useState<NormalizedThinkOption[]>([]);
   const [thinkModalOpen, setThinkModalOpen] = useState(false);
   const [submittingMode, setSubmittingMode] = useState<'modify' | 'regenerate' | null>(null);
@@ -126,6 +128,27 @@ export function CharacterDesignScreen() {
   const [deletingCandidateId, setDeletingCandidateId] = useState<string | null>(null);
   const submitLockRef = useRef(false);
   const requirementRef = useRef<HTMLTextAreaElement | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!thinkingAi) {
+      setThinkElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    setThinkElapsedSec(0);
+    const id = setInterval(() => {
+      setThinkElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [thinkingAi]);
 
   const heroCandidate =
     candidates.find((c) => c.id === selectedCandidateId) ?? lockedMaster;
@@ -148,12 +171,20 @@ export function CharacterDesignScreen() {
     return [];
   }, [masterStudio?.palette, activeProject?.palette, masterStudio?.ideation?.art_style?.palette_hex]);
 
-  // Character-tab live progress: active/recent Studio master runs + rear-Agent master threads
+  // Character-tab live progress: image generation/refine runs only (exclude text-only `ideate` runs)
   const masterRuns = masterStudio?.runs ?? [];
+  const generationRuns = useMemo(
+    () => masterRuns.filter((r) => r.kind !== 'ideate'),
+    [masterRuns],
+  );
+  const activeIdeateRun = useMemo(
+    () => masterRuns.find((r) => r.kind === 'ideate' && summarizeRun(r).active) ?? null,
+    [masterRuns],
+  );
   const activeRun = useMemo(() => {
-    const running = masterRuns.find((r) => summarizeRun(r).active);
-    return running ?? masterRuns[0] ?? null;
-  }, [masterRuns]);
+    const running = generationRuns.find((r) => summarizeRun(r).active);
+    return running ?? generationRuns[0] ?? null;
+  }, [generationRuns]);
   const activeRunSummary = activeRun ? summarizeRun(activeRun) : null;
 
   const masterThreads = useMemo(
@@ -165,7 +196,6 @@ export function CharacterDesignScreen() {
 
   const isStatusRunning = Boolean(
     submittingMode ||
-      thinkingAi ||
       activeRunSummary?.active ||
       pendingMasterThreads.length > 0,
   );
@@ -178,7 +208,7 @@ export function CharacterDesignScreen() {
 
   const hasStatusContent = Boolean(
     isStatusRunning ||
-      (activeRunSummary && masterRuns.length > 0) ||
+      (activeRunSummary && generationRuns.length > 0) ||
       masterThreads.length > 0,
   );
   const showProgressCard = Boolean(
@@ -226,40 +256,76 @@ export function CharacterDesignScreen() {
       let currentMaster = await api.getMasterStudio(activeProjectId).catch(() => masterStudio);
       const prevIdeationRev = currentMaster?.ideation_rev ?? 0;
 
-      // Give Studio context from the requirement textarea or project name so ideation always has input.
-      const seedExtra = requirement.trim() || currentMaster?.brief?.extra || activeProject?.name || '';
-      if (seedExtra) {
+      let options: NormalizedThinkOption[] = [];
+      let targetJobId: string | undefined;
+      let targetRunId: string | undefined;
+      let startRev = prevIdeationRev;
+
+      // Re-attach cleanly if an ideation run is already active in Studio.
+      const existingIdeate = (currentMaster?.runs ?? []).find(
+        (r) => r.kind === 'ideate' && summarizeRun(r).active,
+      );
+
+      if (existingIdeate) {
+        targetRunId = existingIdeate.id;
+        targetJobId =
+          existingIdeate.jobs?.find((j) => ACTIVE_JOB_STATES.has(j.state))?.id ??
+          existingIdeate.jobs?.[0]?.id;
+      } else {
+        // Give Studio context from the requirement textarea or project name so ideation always has input.
+        const seedExtra = requirement.trim() || currentMaster?.brief?.extra || activeProject?.name || '';
+        if (seedExtra) {
+          try {
+            await api.updateMasterStudio(activeProjectId, {
+              brief_rev: currentMaster?.brief_rev ?? 0,
+              ideation_rev: prevIdeationRev,
+              brief: {
+                ...(currentMaster?.brief ?? {}),
+                extra: seedExtra,
+              },
+            });
+            currentMaster = await api.getMasterStudio(activeProjectId);
+          } catch {
+            currentMaster = await api.getMasterStudio(activeProjectId).catch(() => currentMaster);
+          }
+        }
+
+        startRev = currentMaster?.ideation_rev ?? prevIdeationRev;
         try {
-          await api.updateMasterStudio(activeProjectId, {
+          const res = await api.ideateMasterStyles(activeProjectId, {
             brief_rev: currentMaster?.brief_rev ?? 0,
-            ideation_rev: prevIdeationRev,
-            brief: {
-              ...(currentMaster?.brief ?? {}),
-              extra: seedExtra,
-            },
+            ideation_rev: startRev,
+            count: 3,
+            mode: 'fresh',
           });
-          currentMaster = await api.getMasterStudio(activeProjectId);
-        } catch {
-          currentMaster = await api.getMasterStudio(activeProjectId).catch(() => currentMaster);
+          options = normalizeConcepts(res?.concepts);
+          targetJobId = res?.job_id;
+          targetRunId = res?.run_id;
+        } catch (err) {
+          if (err instanceof ApiError && err.code.toUpperCase() === 'RUN_ACTIVE') {
+            const latest = await api.getMasterStudio(activeProjectId).catch(() => null);
+            const active = (latest?.runs ?? []).find((r) => r.kind === 'ideate' && summarizeRun(r).active);
+            if (active) {
+              targetRunId = active.id;
+              targetJobId =
+                active.jobs?.find((j) => ACTIVE_JOB_STATES.has(j.state))?.id ??
+                active.jobs?.[0]?.id;
+            } else {
+              throw err;
+            }
+          } else {
+            throw err;
+          }
         }
       }
 
-      const startRev = currentMaster?.ideation_rev ?? prevIdeationRev;
-      const res = await api.ideateMasterStyles(activeProjectId, {
-        brief_rev: currentMaster?.brief_rev ?? 0,
-        ideation_rev: startRev,
-        count: 3,
-        mode: 'fresh',
-      });
-
-      let options = normalizeConcepts(res?.concepts);
-
       // Real Studio queues an async `brainstorm` job (202 { job_id }) and writes to masterStudio.ideation.
-      if (options.length === 0 && res?.job_id) {
-        const deadline = Date.now() + 45_000;
-        while (Date.now() < deadline) {
-          await sleep(900);
-          const job = await api.getJob(res.job_id).catch(() => null);
+      if (options.length === 0 && (targetJobId || targetRunId)) {
+        const deadline = Date.now() + AI_THINK_TIMEOUT_MS;
+        while (Date.now() < deadline && mountedRef.current) {
+          await sleep(1200);
+          if (!mountedRef.current) return;
+          const job = targetJobId ? await api.getJob(targetJobId).catch(() => null) : null;
           if (job?.state === 'failed' || job?.state === 'cancelled' || job?.state === 'blocked_safety') {
             throw new Error(job.error_message || 'Ideation failed');
           }
@@ -271,32 +337,52 @@ export function CharacterDesignScreen() {
             break;
           }
           if (job && TERMINAL_JOB_STATES.has(job.state)) {
-            options = fromJob.length > 0 ? fromJob : fromStudio;
+            if (fromJob.length > 0) {
+              options = fromJob;
+            } else {
+              const refreshed = await api.getMasterStudio(activeProjectId).catch(() => latest);
+              options = normalizeConcepts(refreshed?.ideation?.concepts);
+            }
             break;
+          }
+          if (!targetJobId && targetRunId && latest) {
+            const run = (latest.runs ?? []).find((r) => r.id === targetRunId);
+            if (!run || !summarizeRun(run).active) {
+              if ((latest.ideation_rev ?? 0) > startRev && fromStudio.length > 0) {
+                options = fromStudio;
+              }
+              break;
+            }
           }
         }
       }
 
+      if (!mountedRef.current) return;
       await refreshMasterOnly(activeProjectId);
 
+      // Never fall back to stale cached concepts from a prior run if the job is still running/timed out.
       if (options.length === 0) {
-        options = normalizeConcepts(useStudioStore.getState().masterStudio?.ideation?.concepts);
-      }
-      if (options.length === 0) {
-        showToast(t('errGeneric'), 'amber');
+        showToast(t('s1AiThinkTimeout'), 'amber');
         return;
+      }
+
+      if (targetRunId) {
+        void api.dismissMasterRun(activeProjectId, targetRunId).catch(() => undefined);
       }
 
       void hapticSuccess();
       setThinkOptions(options);
       setThinkModalOpen(true);
     } catch (err) {
+      if (!mountedRef.current) return;
       if (err instanceof ApiError && err.code.toUpperCase() === 'STALE_REVISION') {
         await refreshMasterOnly(activeProjectId);
       }
       showToast(errorText(err, t), 'danger');
     } finally {
-      setThinkingAi(false);
+      if (mountedRef.current) {
+        setThinkingAi(false);
+      }
     }
   };
 
@@ -445,13 +531,13 @@ export function CharacterDesignScreen() {
             )}
           </div>
 
-          {(activeRunSummary || submittingMode || thinkingAi) && (
+          {(activeRunSummary || submittingMode) && (
             <div className="progress-track" style={{ marginTop: 8 }}>
               <div
                 className="progress-fill"
                 style={{
                   width: `${
-                    submittingMode || thinkingAi
+                    submittingMode
                       ? 35
                       : activeRunSummary
                         ? Math.max(8, activeRunSummary.pct)
@@ -583,6 +669,28 @@ export function CharacterDesignScreen() {
             <span>{submittingMode === 'regenerate' ? t('s1Generating') : t('s1RegenerateBtn')}</span>
           </button>
         </div>
+
+        {(thinkingAi || activeIdeateRun) && (
+          <div
+            className="info-pill"
+            style={{
+              marginTop: 9,
+              width: '100%',
+              justifyContent: 'flex-start',
+              padding: '6px 10px',
+              whiteSpace: 'normal',
+              lineHeight: 1.4,
+            }}
+            data-testid="ai-think-running-hint"
+          >
+            <Icon name="spinner" size={12} />
+            <span>
+              {thinkingAi
+                ? t('s1AiThinkRunningHint', { sec: thinkElapsedSec })
+                : t('s1AiThinkBgRunningHint')}
+            </span>
+          </div>
+        )}
       </section>
 
       {/* 3. Master Selection (Hero Card + Secondary Candidates) */}

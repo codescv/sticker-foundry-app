@@ -21,6 +21,12 @@ import {
   sanitizeAttachmentName,
   writeAppFeedbackEmail,
 } from '../src/net/appFeedback';
+import {
+  isBatchCompleted,
+  isBoardBatch,
+  resolveBatchStageIndex,
+  resolveGifPreviewUrl,
+} from '../src/net/batchProgress';
 import { normalizeRecipe } from '../src/net/patchOps';
 import {
   getSlotCaption,
@@ -135,7 +141,71 @@ describe('Android APK updater helpers', () => {
     expect(res.apkSizeBytes).toBe(9876543);
     expect(res.apkUrl).toContain('github.com');
     expect(res.sha256SumsUrl).toContain('SHA256SUMS.txt');
-    expect(APP_VERSION).toBe('0.1.5');
+    expect(APP_VERSION).toBe('0.1.6');
+  });
+});
+
+describe('Board batch progress & GIF preview helpers', () => {
+  it('filters out master/master_ideate/master_refine batches from Board', () => {
+    expect(isBoardBatch({ kind: 'master_ideate' })).toBe(false);
+    expect(isBoardBatch({ kind: 'master' })).toBe(false);
+    expect(isBoardBatch({ kind: 'master_refine' })).toBe(false);
+    expect(isBoardBatch({ kind: 'run' })).toBe(true);
+    expect(isBoardBatch({ kind: 'quick_fix' })).toBe(true);
+    expect(isBoardBatch({ kind: 'regen' })).toBe(true);
+    expect(isBoardBatch({})).toBe(true);
+  });
+
+  it('recognizes real Studio terminal states (succeeded/partial) and zero-active job_counts', () => {
+    expect(isBatchCompleted({ state: 'succeeded' })).toBe(true);
+    expect(isBatchCompleted({ state: 'partial' })).toBe(true);
+    expect(isBatchCompleted({ state: 'completed' })).toBe(true);
+    expect(isBatchCompleted({ state: 'failed' })).toBe(true);
+    expect(isBatchCompleted({ state: 'cancelled' })).toBe(true);
+    expect(isBatchCompleted({ state: 'running', job_counts: { succeeded: 4 } })).toBe(true);
+    expect(isBatchCompleted({ state: 'running', job_counts: { running: 1, succeeded: 3 } })).toBe(false);
+    expect(isBatchCompleted({ state: 'running' })).toBe(false);
+  });
+
+  it('derives Board stage index accurately instead of sticking on QA (3)', () => {
+    expect(resolveBatchStageIndex({ state: 'succeeded' }, [])).toBe(4);
+    expect(resolveBatchStageIndex({ state: 'running' }, [])).toBe(0);
+    expect(resolveBatchStageIndex({ state: 'running', stage: 'matte' }, [])).toBe(2);
+    expect(
+      resolveBatchStageIndex({ state: 'running' }, [
+        { status: 'running', stage: 'video' },
+        { status: 'running', stage: 'matte' },
+      ]),
+    ).toBe(1);
+    expect(
+      resolveBatchStageIndex({ state: 'running' }, [{ status: 'running', stage: 'assemble' }]),
+    ).toBe(3);
+  });
+
+  it('prefers hydrated 480px animated GIF and skips unhydrated /api/media paths', () => {
+    expect(
+      resolveGifPreviewUrl(
+        {
+          gif480_url: '/api/media/p1/abc?k=gif480',
+          gif240_url: 'https://storage.googleapis.com/bucket/a240.gif',
+          thumb_url: 'https://storage.googleapis.com/bucket/t.png',
+        },
+        null,
+      ),
+    ).toBe('https://storage.googleapis.com/bucket/a240.gif');
+    expect(
+      resolveGifPreviewUrl(
+        { gif480_url: 'https://storage.googleapis.com/bucket/a480.gif', gif240_url: '/m/a240.gif', thumb_url: '/m/t.png' },
+        null,
+      ),
+    ).toBe('https://storage.googleapis.com/bucket/a480.gif');
+    expect(
+      resolveGifPreviewUrl(
+        { gif240_url: '/m/a240.gif', thumb_url: '/m/t.png' },
+        { gif480_url: '/m/s480.gif' },
+      ),
+    ).toBe('/m/s480.gif');
+    expect(resolveGifPreviewUrl({ gif240_url: '/m/a240.gif' }, null)).toBe('/m/a240.gif');
   });
 });
 

@@ -125,9 +125,9 @@ export function IdeaGeneratorScreen() {
 
       // Real Studio queues an async `brainstorm` job (202 { job_id }) and stores proposals in job.result.
       if (rawProposals.length === 0 && res?.job_id) {
-        const deadline = Date.now() + 60_000;
+        const deadline = Date.now() + 180_000;
         while (Date.now() < deadline) {
-          await sleep(950);
+          await sleep(1100);
           const job = await api.getJob(res.job_id).catch(() => null);
           if (!job) continue;
           if (job.state === 'failed' || job.state === 'cancelled' || job.state === 'blocked_safety') {
@@ -334,22 +334,91 @@ export function IdeaGeneratorScreen() {
               <Icon name="sparkle" size={13} color="var(--persimmon)" />
               {t('s2ThemeLabel')}
             </span>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: 'var(--ink-2)', fontWeight: 600 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: 'var(--ink-2)', fontWeight: 600 }}>
               <span>{t('s2CountLabel')}</span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={24}
-                className="sf-input num-font"
-                style={{ width: 58, padding: '4px 8px', fontSize: 12.5, textAlign: 'center' }}
-                value={countInput}
-                onChange={(e) => setCountInput(e.target.value)}
-                onBlur={() => setCountInput(String(clampIdeateCount(countInput)))}
-                data-testid="ideas-count-input"
-              />
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  background: '#FFFDF9',
+                  border: '1px solid #E5D9C8',
+                  borderRadius: 10,
+                  padding: 2,
+                  gap: 2,
+                }}
+              >
+                <button
+                  type="button"
+                  aria-label={t('s2CountDec')}
+                  data-testid="ideas-count-dec-btn"
+                  disabled={ideating || clampIdeateCount(countInput) <= 1}
+                  onClick={() => {
+                    void hapticTap();
+                    setCountInput(String(Math.max(1, clampIdeateCount(countInput) - 1)));
+                  }}
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 8,
+                    background: '#F5EFE6',
+                    color: 'var(--ink)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: ideating || clampIdeateCount(countInput) <= 1 ? 0.4 : 1,
+                  }}
+                >
+                  <Icon name="minus" size={13} strokeWidth={2.5} />
+                </button>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={24}
+                  aria-label={t('s2CountLabel')}
+                  className="sf-stepper-input num-font"
+                  style={{
+                    width: 38,
+                    height: 28,
+                    border: 'none',
+                    background: 'transparent',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: 'var(--ink)',
+                    textAlign: 'center',
+                    outline: 'none',
+                  }}
+                  value={countInput}
+                  onChange={(e) => setCountInput(e.target.value)}
+                  onBlur={() => setCountInput(String(clampIdeateCount(countInput)))}
+                  data-testid="ideas-count-input"
+                />
+                <button
+                  type="button"
+                  aria-label={t('s2CountInc')}
+                  data-testid="ideas-count-inc-btn"
+                  disabled={ideating || clampIdeateCount(countInput) >= 24}
+                  onClick={() => {
+                    void hapticTap();
+                    setCountInput(String(Math.min(24, clampIdeateCount(countInput) + 1)));
+                  }}
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 8,
+                    background: '#F5EFE6',
+                    color: 'var(--ink)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: ideating || clampIdeateCount(countInput) >= 24 ? 0.4 : 1,
+                  }}
+                >
+                  <Icon name="plus" size={13} strokeWidth={2.5} />
+                </button>
+              </div>
               <span>{t('s2CountUnit')}</span>
-            </label>
+            </div>
           </div>
 
           <input

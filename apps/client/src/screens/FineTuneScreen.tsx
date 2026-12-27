@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
-import { loadCachedImage } from '../net/blobCache';
+import { resolveGifPreviewUrl } from '../net/batchProgress';
 import {
   buildCanvasPatchOps,
   buildForkPayload,
@@ -14,7 +15,7 @@ import {
   sanitizeCaptionText,
 } from '../net/patchOps';
 import { getSlotName } from '../net/slotLabels';
-import type { AtlasResponse, CaptionAnim, FineTuneRecipe, SlotCandidate } from '../net/types';
+import type { CaptionAnim, FineTuneRecipe, SlotCandidate, SlotComment } from '../net/types';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
 import { useT, useUiStore } from '../store/uiStore';
@@ -41,18 +42,16 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
   const pushSubScreen = useUiStore((s) => s.pushSubScreen);
   const showToast = useUiStore((s) => s.showToast);
 
+  const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const slots = useStudioStore((s) => s.slots);
   const refreshProjectData = useStudioStore((s) => s.refreshProjectData);
+  const refreshSlotsOnly = useStudioStore((s) => s.refreshSlotsOnly);
+  const adjustSlotOpenCommentsLocal = useStudioStore((s) => s.adjustSlotOpenCommentsLocal);
   const slot = slots.find((s) => s.id === slotId);
 
   const [candidate, setCandidate] = useState<SlotCandidate | null>(
     slot?.champion ?? slot?.latest_candidate ?? null,
   );
-  const [atlas, setAtlas] = useState<AtlasResponse | null>(null);
-  const [atlasStatus, setAtlasStatus] = useState<'loading' | 'pending' | 'ready' | 'fallback'>('loading');
-  const [atlasImg, setAtlasImg] = useState<HTMLImageElement | null>(null);
-  const [nocapImg, setNocapImg] = useState<HTMLImageElement | null>(null);
-  const [fallbackImg, setFallbackImg] = useState<HTMLImageElement | null>(null);
 
   const [baseRecipe, setBaseRecipe] = useState<FineTuneRecipe>(() =>
     normalizeRecipe(candidate?.recipe, slot?.caption || ''),
@@ -65,11 +64,16 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
 
   const [backdrop, setBackdrop] = useState<BackdropMode>('checker');
   const [showGuides, setShowGuides] = useState(true);
-  const [playing, setPlaying] = useState(true);
-  const [currentFrame, setCurrentFrame] = useState(0);
   const [saving, setSaving] = useState(false);
   const saveLockRef = useRef(false);
   const [forkedCandidate, setForkedCandidate] = useState<{ id: string; seq: number } | null>(null);
+
+  // Lightweight per-sticker comment modal right inside the sticker detail view
+  const [commentModalOpen, setCommentModalOpen] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [slotComments, setSlotComments] = useState<SlotComment[]>([]);
+  const [loadingSlotComments, setLoadingSlotComments] = useState(false);
+  const [savingComment, setSavingComment] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pointersRef = useRef<Map<number, ActivePointer>>(new Map());
@@ -91,6 +95,9 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
     slot?.champion?.id ||
     slot?.latest_candidate?.id;
 
+  const liveGifUrl = resolveGifPreviewUrl(candidate, slot);
+  const openCommentsCount = slot?.open_comments ?? 0;
+
   const commitDraft = useCallback((next: FineTuneRecipe, recordHistory = true) => {
     setDraft((prev) => {
       if (recordHistory) {
@@ -101,179 +108,65 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
     });
   }, []);
 
-  const loadAtlasAndCandidate = useCallback(
-    async (forceRetry = false) => {
-      if (!resolvedCandidateId) return;
-      setAtlasStatus('loading');
-      try {
-        const api = getRuntime().api;
-        const cand = await api.getCandidate(resolvedCandidateId).catch(() => candidate);
-        if (cand) {
-          setCandidate(cand);
-          const norm = normalizeRecipe(cand.recipe, slot?.caption || '');
-          setBaseRecipe(norm);
-          setDraft(norm);
-          setHistory([]);
-          setFuture([]);
-        }
-
-        const res = await api.getCandidateAtlas(resolvedCandidateId, 480, forceRetry);
-        if (res.status === 'pending') {
-          setAtlas(res);
-          setAtlasStatus('pending');
-          return;
-        }
-        setAtlas(res);
-        if (res.recipe) {
-          const norm = normalizeRecipe(res.recipe, slot?.caption || '');
-          setBaseRecipe(norm);
-          setDraft(norm);
-        }
-
-        if (res.atlas_url) {
-          const img = await loadCachedImage(res.atlas_url);
-          setAtlasImg(img);
-          setAtlasStatus('ready');
-        } else {
-          setAtlasStatus('fallback');
-        }
-
-        const nocapUrl = res.nocap_url || cand?.nocap_url || slot?.nocap_url;
-        if (nocapUrl) {
-          void loadCachedImage(nocapUrl)
-            .then((img) => setNocapImg(img))
-            .catch(() => undefined);
-        }
-      } catch {
-        setAtlasStatus('fallback');
-        const staticUrl =
-          candidate?.nocap_url ||
-          candidate?.gif480_url ||
-          candidate?.gif240_url ||
-          slot?.nocap_url ||
-          slot?.gif480_url ||
-          slot?.gif240_url ||
-          slot?.thumb240_url;
-        if (staticUrl) {
-          void loadCachedImage(staticUrl)
-            .then((img) => setFallbackImg(img))
-            .catch(() => undefined);
-        }
-      }
-    },
-    [resolvedCandidateId, slot?.caption, slot?.nocap_url, slot?.gif480_url, slot?.gif240_url, slot?.thumb240_url],
-  );
-
   useEffect(() => {
-    void loadAtlasAndCandidate(false);
+    let cancelled = false;
+    if (!resolvedCandidateId) return;
+    void getRuntime()
+      .api.getCandidate(resolvedCandidateId)
+      .then((cand) => {
+        if (cancelled || !cand) return;
+        setCandidate(cand);
+        const norm = normalizeRecipe(cand.recipe, slot?.caption || '');
+        setBaseRecipe(norm);
+        setDraft(norm);
+        setHistory([]);
+        setFuture([]);
+      })
+      .catch(() => undefined);
+
     if (typeof document !== 'undefined' && document.fonts?.load) {
       void document.fonts.load('400 48px ZCOOLKuaiLe').catch(() => undefined);
     }
-  }, [loadAtlasAndCandidate]);
+    return () => {
+      cancelled = true;
+    };
+  }, [resolvedCandidateId, slot?.caption]);
 
-  // 60fps Canvas 2D WYSIWYG render loop
+  const scaleRatio = draft.extra_scale / Math.max(0.1, baseRecipe.extra_scale);
+  const dx = draft.offset_480[0] - baseRecipe.offset_480[0];
+  const dy = draft.offset_480[1] - baseRecipe.offset_480[1];
+  const capDirty = isCaptionDirty(baseRecipe, draft);
+  const bandTop = candidate?.recipe?.caption?.band_top_480 ?? 388;
+  const bottomClipPct = Math.max(0, Math.min(45, ((LOGICAL_SIZE - bandTop) / LOGICAL_SIZE) * 100));
+
+  // Transparent Canvas Overlay: Guides + Live Caption Preview on top of the live animated 480px GIF
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const meta = atlas?.meta;
-    const frameCount = Math.max(1, meta?.frames ?? 1);
-    const cols = Math.max(1, meta?.cols ?? frameCount);
-    const delays =
-      Array.isArray(meta?.delays_ms) && meta.delays_ms.length > 0
-        ? meta.delays_ms
-        : Array.from({ length: frameCount }, () => 100);
-    const totalMs = Math.max(100, delays.reduce((a, b) => a + Math.max(20, b), 0));
+    const animateCaption = Boolean(
+      capDirty && draft.caption_enabled && draft.caption_text.trim() && draft.caption_anim !== 'static',
+    );
     const startMs = performance.now();
-
+    const cycleMs = 2000;
+    const frameCount = 20;
     let rafId = 0;
-    let lastReportedFrame = -1;
 
-    const drawFrame = (now: number) => {
-      const elapsed = playing ? (now - startMs) % totalMs : 0;
-      let acc = 0;
-      let frameIdx = 0;
-      for (let i = 0; i < frameCount; i++) {
-        acc += Math.max(20, delays[i] ?? 100);
-        if (elapsed < acc) {
-          frameIdx = i;
-          break;
-        }
-      }
-      if (frameIdx !== lastReportedFrame) {
-        lastReportedFrame = frameIdx;
-        setCurrentFrame(frameIdx);
-      }
-
+    const drawOverlay = (now: number) => {
       const curDraft = draftRef.current;
+      const curScale = curDraft.extra_scale / Math.max(0.1, baseRecipe.extra_scale);
+      const curDx = curDraft.offset_480[0] - baseRecipe.offset_480[0];
+      const curDy = curDraft.offset_480[1] - baseRecipe.offset_480[1];
+      const curCapDirty = isCaptionDirty(baseRecipe, curDraft);
+
       ctx.save();
       ctx.setTransform(BACKING_SIZE / LOGICAL_SIZE, 0, 0, BACKING_SIZE / LOGICAL_SIZE, 0, 0);
+      ctx.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
 
-      // 1. Backdrop
-      if (backdrop === 'wechat_light') {
-        ctx.fillStyle = '#EDEDED';
-        ctx.fillRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
-      } else if (backdrop === 'wechat_dark') {
-        ctx.fillStyle = '#1F1F1F';
-        ctx.fillRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
-      } else {
-        ctx.fillStyle = '#FAF7F2';
-        ctx.fillRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
-        ctx.fillStyle = '#EFEAE1';
-        const tile = 16;
-        for (let y = 0; y < LOGICAL_SIZE; y += tile) {
-          for (let x = 0; x < LOGICAL_SIZE; x += tile) {
-            if (((x / tile + y / tile) & 1) === 1) {
-              ctx.fillRect(x, y, tile, tile);
-            }
-          }
-        }
-      }
-
-      // 2. Subject Transform (delta relative to base recipe around center 240,240)
-      const scaleRatio = curDraft.extra_scale / Math.max(0.1, baseRecipe.extra_scale);
-      const dx = curDraft.offset_480[0] - baseRecipe.offset_480[0];
-      const dy = curDraft.offset_480[1] - baseRecipe.offset_480[1];
-      const capDirty = isCaptionDirty(baseRecipe, curDraft);
-
-      ctx.save();
-      ctx.translate(240 + dx, 240 + dy);
-      ctx.scale(scaleRatio, scaleRatio);
-      ctx.translate(-240, -240);
-
-      if (capDirty && nocapImg) {
-        ctx.drawImage(nocapImg, 0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
-      } else if (atlasImg && meta) {
-        const srcW = meta.w || Math.floor(atlasImg.naturalWidth / cols);
-        const srcH = meta.h || atlasImg.naturalHeight;
-        const col = frameIdx % cols;
-        const row = Math.floor(frameIdx / cols);
-        if (capDirty && typeof meta.band_top_480 === 'number') {
-          ctx.beginPath();
-          ctx.rect(0, 0, LOGICAL_SIZE, meta.band_top_480);
-          ctx.clip();
-        }
-        // Seamless 240->480 logical scaling: maps srcW x srcH into 480x480 logical coordinates
-        ctx.drawImage(
-          atlasImg,
-          col * srcW,
-          row * srcH,
-          srcW,
-          srcH,
-          0,
-          0,
-          LOGICAL_SIZE,
-          LOGICAL_SIZE,
-        );
-      } else if (fallbackImg) {
-        ctx.drawImage(fallbackImg, 0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
-      }
-      ctx.restore();
-
-      // 3. Live Caption Overlay (ZCOOLKuaiLe with deep cocoa stroke when caption edited or fallback)
-      if (curDraft.caption_enabled && curDraft.caption_text.trim() && (capDirty || !atlasImg)) {
+      // 1. Live Caption Overlay (only when caption changed; otherwise baked GIF renders original caption)
+      if (curCapDirty && curDraft.caption_enabled && curDraft.caption_text.trim()) {
         const text = curDraft.caption_text.trim();
         const chars = Array.from(text);
         const baseFont = chars.length <= 4 ? 77 : 69;
@@ -290,9 +183,10 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
         ctx.strokeStyle = '#381D15';
         ctx.fillStyle = '#FFF7E8';
 
-        const phase = frameIdx === 0 ? 1 : (frameIdx % Math.max(1, frameCount)) / Math.max(1, frameCount);
+        const phase = ((now - startMs) % cycleMs) / cycleMs;
+        const frameIdx = Math.floor(phase * frameCount);
 
-        if (curDraft.caption_anim === 'bounce' && frameIdx > 0) {
+        if (curDraft.caption_anim === 'bounce') {
           const bounceY = Math.sin(phase * Math.PI * 2) * -8;
           ctx.strokeText(text, 240, yPos + bounceY);
           ctx.fillText(text, 240, yPos + bounceY);
@@ -320,7 +214,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
         ctx.restore();
       }
 
-      // 4. Guides Overlay (Safe Zone, Vertical Center, Baseline, 4-Corner Handles)
+      // 2. Guides Overlay (Safe Zone, Vertical Center, Baseline, 4-Corner Handles)
       if (showGuides) {
         ctx.save();
         ctx.setLineDash([6, 5]);
@@ -340,11 +234,10 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
         ctx.lineTo(LOGICAL_SIZE - 24, curDraft.caption_y_480 - 44);
         ctx.stroke();
 
-        // Selection box with 4 corner handles
-        const boxW = 280 * scaleRatio;
-        const boxH = 260 * scaleRatio;
-        const boxX = 240 + dx - boxW / 2;
-        const boxY = 215 + dy - boxH / 2;
+        const boxW = 280 * curScale;
+        const boxH = 260 * curScale;
+        const boxX = 240 + curDx - boxW / 2;
+        const boxY = 215 + curDy - boxH / 2;
         ctx.setLineDash([]);
         ctx.strokeStyle = '#F05A37';
         ctx.lineWidth = 1.8;
@@ -370,14 +263,14 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
 
       ctx.restore();
 
-      if (playing && frameCount > 1) {
-        rafId = requestAnimationFrame(drawFrame);
+      if (animateCaption) {
+        rafId = requestAnimationFrame(drawOverlay);
       }
     };
 
-    rafId = requestAnimationFrame(drawFrame);
+    rafId = requestAnimationFrame(drawOverlay);
     return () => cancelAnimationFrame(rafId);
-  }, [atlas, atlasImg, nocapImg, fallbackImg, backdrop, showGuides, playing, baseRecipe, draft]);
+  }, [showGuides, baseRecipe, draft, capDirty]);
 
   // 1-finger drag + 2-finger pinch pointer gesture handlers
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -414,10 +307,10 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
     const start = gestureStartRef.current;
 
     if (pts.length === 1) {
-      const dx = Math.round((pts[0].x - start.cx) * pxRatio);
-      const dy = Math.round((pts[0].y - start.cy) * pxRatio);
-      const nextX = clampNum(start.offset[0] + dx, RECIPE_BOUNDS.OFFSET_MIN, RECIPE_BOUNDS.OFFSET_MAX);
-      const nextY = clampNum(start.offset[1] + dy, RECIPE_BOUNDS.OFFSET_MIN, RECIPE_BOUNDS.OFFSET_MAX);
+      const moveDx = Math.round((pts[0].x - start.cx) * pxRatio);
+      const moveDy = Math.round((pts[0].y - start.cy) * pxRatio);
+      const nextX = clampNum(start.offset[0] + moveDx, RECIPE_BOUNDS.OFFSET_MIN, RECIPE_BOUNDS.OFFSET_MAX);
+      const nextY = clampNum(start.offset[1] + moveDy, RECIPE_BOUNDS.OFFSET_MIN, RECIPE_BOUNDS.OFFSET_MAX);
       setDraft((prev) => ({ ...prev, offset_480: [nextX, nextY] }));
     } else if (pts.length >= 2 && start.dist > 0) {
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
@@ -475,9 +368,64 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
     commitDraft({ ...draft, offset_480: next });
   };
 
+  const openCommentModal = async () => {
+    void hapticTap();
+    setCommentModalOpen(true);
+    setCommentText('');
+    setSlotComments([]);
+    setLoadingSlotComments(true);
+    try {
+      const list = await getRuntime().api.getSlotComments(slotId);
+      setSlotComments(list.filter((c) => c.status === 'open'));
+    } catch {
+      setSlotComments([]);
+    } finally {
+      setLoadingSlotComments(false);
+    }
+  };
+
+  const handleSaveSlotComment = async () => {
+    if (savingComment) return;
+    const trimmed = commentText.trim();
+    if (!trimmed) {
+      showToast(t('s3CommentNeedText'), 'amber');
+      return;
+    }
+    setSavingComment(true);
+    try {
+      await getRuntime().api.createSlotComment(slotId, {
+        candidate_id: resolvedCandidateId || undefined,
+        text: trimmed,
+        chips: [],
+        author: 'user',
+      });
+      adjustSlotOpenCommentsLocal(slotId, 1);
+      void hapticSuccess();
+      showToast(t('s3CommentSavedToast'), 'mint');
+      setCommentText('');
+      setCommentModalOpen(false);
+      void refreshSlotsOnly(activeProjectId ?? undefined);
+    } catch (err) {
+      showToast(errorText(err, t), 'danger');
+    } finally {
+      setSavingComment(false);
+    }
+  };
+
+  const handleDeleteComment = async (commentId: string) => {
+    try {
+      await getRuntime().api.deleteComment(commentId);
+      setSlotComments((prev) => prev.filter((c) => c.id !== commentId));
+      adjustSlotOpenCommentsLocal(slotId, -1);
+      void hapticTap();
+      void refreshSlotsOnly(activeProjectId ?? undefined);
+    } catch (err) {
+      showToast(errorText(err, t), 'danger');
+    }
+  };
+
   const patchOps = buildCanvasPatchOps(baseRecipe, draft);
   const nextSeq = (candidate?.seq ?? 1) + 1;
-  const is240Fallback = Boolean(atlas?.px === 240 || atlas?.meta?.w === 240);
 
   const handleSaveFork = async () => {
     if (!resolvedCandidateId || saving || saveLockRef.current) return;
@@ -511,6 +459,15 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
       setSaving(false);
     }
   };
+
+  const backdropClass =
+    backdrop === 'wechat_light'
+      ? 'wysiwyg-bg-wechat-light'
+      : backdrop === 'wechat_dark'
+        ? 'wysiwyg-bg-wechat-dark'
+        : 'wysiwyg-bg-checker';
+  const dxPct = (dx / LOGICAL_SIZE) * 100;
+  const dyPct = (dy / LOGICAL_SIZE) * 100;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }} data-testid="screen-fine-tune">
@@ -586,8 +543,21 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
           </button>
         </div>
 
-        {/* 480x480 Logical (960x960 HiDPI) WYSIWYG Canvas */}
-        <div className="wysiwyg-frame">
+        {/* Large Live 480px Animated GIF Stage + Interactive Guides/Caption Canvas Overlay */}
+        <div className={`wysiwyg-frame ${backdropClass}`}>
+          {liveGifUrl && (
+            <CachedStickerImg
+              src={liveGifUrl}
+              alt={getSlotName(slot) || t('s4Title')}
+              className="wysiwyg-gif-layer"
+              testId="finetune-gif-preview"
+              style={{
+                transform: `translate(${dxPct}%, ${dyPct}%) scale(${scaleRatio})`,
+                ...(capDirty ? { clipPath: `inset(0 0 ${bottomClipPct}% 0)` } : {}),
+              }}
+            />
+          )}
+
           <canvas
             ref={canvasRef}
             width={BACKING_SIZE}
@@ -612,66 +582,12 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
               border: '1px solid #E5DCD0',
               padding: '2px 7px',
               borderRadius: 7,
+              pointerEvents: 'none',
             }}
           >
-            480x480
+            {t('s4GifBadge')}
           </span>
-
-          {is240Fallback && (
-            <span
-              className="warn-pill"
-              style={{ position: 'absolute', top: 8, right: 10, fontSize: 9.5 }}
-            >
-              {t('s4Atlas240Badge')}
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setPlaying((p) => !p)}
-            style={{
-              position: 'absolute',
-              bottom: 8,
-              left: 10,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              padding: '3px 8px',
-              borderRadius: 8,
-              background: 'rgba(35, 31, 29, 0.74)',
-              color: '#FFFFFF',
-              fontSize: 10,
-              fontWeight: 700,
-            }}
-            className="num-font"
-          >
-            <Icon name={playing ? 'pause' : 'play'} size={9} color="#FFFFFF" />
-            <span>
-              {String(currentFrame + 1).padStart(2, '0')}/{String(atlas?.meta?.frames ?? 1).padStart(2, '0')}
-            </span>
-          </button>
         </div>
-
-        {(atlasStatus === 'loading' || atlasStatus === 'pending') && (
-          <div className="info-pill" style={{ marginTop: 8, width: '100%', justifyContent: 'center', padding: 6 }}>
-            <Icon name="spinner" size={12} />
-            <span>{t('s4AtlasLoading')}</span>
-          </div>
-        )}
-
-        {atlasStatus === 'fallback' && (
-          <div className="sec-row" style={{ marginTop: 8 }}>
-            <span className="warn-pill">{t('s4AtlasRetryHint')}</span>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => void loadAtlasAndCandidate(true)}
-            >
-              <Icon name="refresh" size={12} />
-              <span>{t('s4AtlasRetryBtn')}</span>
-            </button>
-          </div>
-        )}
 
         {/* Controls: Size & Position */}
         <section className="card" style={{ marginTop: 12, padding: '12px 13px' }}>
@@ -873,12 +789,28 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
         )}
       </div>
 
-      {/* Bottom Action Bar: Pure Fine-Tune Save (no AI handoff here) */}
-      <div className="bottom-bar">
+      {/* Bottom Action Bar: Comment Button (left) + Fine-Tune Save Button (right) */}
+      <div className="bottom-bar" style={{ display: 'flex', gap: 10 }}>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          style={{ flex: 1, height: 48, fontSize: 14, gap: 6 }}
+          onClick={() => void openCommentModal()}
+          data-testid="finetune-comment-btn"
+        >
+          <Icon name="comment" size={15} color="var(--sky-deep)" />
+          <span>{t('s4CommentBtn')}</span>
+          {openCommentsCount > 0 && (
+            <span className="info-pill num-font" style={{ padding: '1px 6px', fontSize: 10.5 }}>
+              {openCommentsCount}
+            </span>
+          )}
+        </button>
+
         <button
           type="button"
           className="btn btn-primary"
-          style={{ width: '100%', height: 48, fontSize: 14 }}
+          style={{ flex: 1.4, height: 48, fontSize: 14 }}
           disabled={saving || patchOps.length === 0}
           onClick={() => void handleSaveFork()}
           data-testid="finetune-save-btn"
@@ -891,6 +823,106 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
           </span>
         </button>
       </div>
+
+      {/* Lightweight Per-Sticker Comment Modal */}
+      {commentModalOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('s3CommentModalTitle')}
+          onClick={() => {
+            if (!savingComment) setCommentModalOpen(false);
+          }}
+        >
+          <div
+            className="modal-sheet"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="slot-comment-modal"
+          >
+            <div className="sec-row" style={{ marginBottom: 12 }}>
+              <span style={{ fontSize: 15.5, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                <Icon name="comment" size={16} color="var(--sky)" />
+                <span>
+                  #{String(slot?.ordinal ?? slot?.ord ?? 1).padStart(2, '0')} {getSlotName(slot)}
+                </span>
+              </span>
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={t('close')}
+                disabled={savingComment}
+                onClick={() => setCommentModalOpen(false)}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+
+            <textarea
+              rows={4}
+              className="sf-textarea"
+              style={{ minHeight: 104, fontSize: 13.5, lineHeight: 1.55 }}
+              maxLength={4000}
+              placeholder={t('s3CommentPlaceholder')}
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              data-testid="slot-comment-input"
+            />
+
+            <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ flex: 1 }}
+                disabled={savingComment}
+                onClick={() => setCommentModalOpen(false)}
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1.3 }}
+                disabled={savingComment}
+                onClick={() => void handleSaveSlotComment()}
+                data-testid="slot-comment-save-btn"
+              >
+                <Icon name="check" size={15} strokeWidth={2.5} />
+                <span>{savingComment ? t('loading') : t('s3CommentSaveBtn')}</span>
+              </button>
+            </div>
+
+            {!loadingSlotComments && slotComments.length > 0 && (
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+                <div className="sec-label" style={{ marginBottom: 8 }}>
+                  {t('s3ExistingCommentsTitle', { count: slotComments.length })}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {slotComments.map((cm) => (
+                    <div
+                      key={cm.id}
+                      className="card"
+                      style={{ padding: '8px 10px', display: 'flex', alignItems: 'flex-start', gap: 8 }}
+                    >
+                      <span style={{ flex: 1, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}>
+                        {cm.text}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={t('delete')}
+                        style={{ color: 'var(--taupe-soft)', padding: 2 }}
+                        onClick={() => void handleDeleteComment(cm.id)}
+                      >
+                        <Icon name="trash" size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

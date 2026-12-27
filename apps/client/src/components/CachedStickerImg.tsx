@@ -6,14 +6,15 @@ interface CachedStickerImgProps {
   alt: string;
   className?: string;
   style?: CSSProperties;
+  testId?: string;
 }
 
-export function CachedStickerImg({ src, alt, className, style }: CachedStickerImgProps) {
+export function CachedStickerImg({ src, alt, className, style, testId }: CachedStickerImgProps) {
   const [resolved, setResolved] = useState<string>('');
 
   useEffect(() => {
     let cancelled = false;
-    if (!src) {
+    if (!src || src.startsWith('/api/media/')) {
       setResolved('');
       return;
     }
@@ -35,5 +36,5 @@ export function CachedStickerImg({ src, alt, className, style }: CachedStickerIm
 
   if (!resolved) return null;
 
-  return <img src={resolved} alt={alt} className={className} style={style} loading="lazy" />;
+  return <img src={resolved} alt={alt} className={className} style={style} loading="lazy" data-testid={testId} />;
 }

@@ -11,6 +11,7 @@ export type IconName =
   | 'chevron-left'
   | 'chevron-right'
   | 'plus'
+  | 'minus'
   | 'check'
   | 'lock'
   | 'sparkle'
@@ -148,6 +149,12 @@ export function Icon({
       return (
         <svg {...common}>
           <path d="M12 5v14M5 12h14" />
+        </svg>
+      );
+    case 'minus':
+      return (
+        <svg {...common}>
+          <path d="M5 12h14" />
         </svg>
       );
     case 'check':

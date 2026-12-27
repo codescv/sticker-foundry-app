@@ -54,6 +54,9 @@ function touch(key: string, entry: CacheEntry): void {
 export async function getCachedObjectUrl(url: string): Promise<string> {
   if (!url) throw new Error('blobCache: empty URL');
   if (url.startsWith('data:') || url.startsWith('blob:')) return url;
+  if (url.startsWith('/api/media/')) {
+    throw new Error('blobCache: unhydrated studio-local media URL');
+  }
 
   const key = extractMediaCacheKey(url);
   const existing = lru.get(key);
@@ -69,6 +72,10 @@ export async function getCachedObjectUrl(url: string): Promise<string> {
     const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
     if (!res.ok) {
       throw new Error(`blobCache fetch failed (${res.status})`);
+    }
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html')) {
+      throw new Error('blobCache rejected non-media HTML response');
     }
     const blob = await res.blob();
     const objectUrl = URL.createObjectURL(blob);

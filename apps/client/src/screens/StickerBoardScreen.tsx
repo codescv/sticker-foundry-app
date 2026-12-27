@@ -5,6 +5,11 @@ import { SwipeDismissBanner } from '../components/SwipeDismissBanner';
 import { formatChipLabel } from '../i18n/chips';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
+import {
+  isBatchCompleted,
+  isBoardBatch,
+  resolveBatchStageIndex,
+} from '../net/batchProgress';
 import { getSlotCaption, getSlotName, hasDistinctCaption, isTextlessSlot } from '../net/slotLabels';
 import type { SlotComment, StickerSlot } from '../net/types';
 import { getRuntime } from '../store/runtime';
@@ -70,16 +75,10 @@ export function StickerBoardScreen() {
   const dismissNotice = useStudioStore((s) => s.dismissNotice);
 
   const activeProject = projects.find((p) => p.id === activeProjectId);
-  const latestBatch = batches[0] ?? null;
+  const boardBatches = useMemo(() => batches.filter(isBoardBatch), [batches]);
+  const latestBatch = boardBatches[0] ?? null;
 
   const [filter, setFilter] = useState<BoardFilter>('all');
-
-  // Lightweight per-sticker comment modal
-  const [commentTargetSlot, setCommentTargetSlot] = useState<StickerSlot | null>(null);
-  const [commentText, setCommentText] = useState('');
-  const [slotComments, setSlotComments] = useState<SlotComment[]>([]);
-  const [loadingSlotComments, setLoadingSlotComments] = useState(false);
-  const [savingComment, setSavingComment] = useState(false);
 
   // Header pending comments inbox + 1-tap send-all modal
   const [inboxOpen, setInboxOpen] = useState(false);
@@ -121,77 +120,24 @@ export function StickerBoardScreen() {
         ? (latestBatch.job_counts.succeeded ?? 0)
         : counts.pass)
     : counts.pass;
-  const batchCompleted =
-    latestBatch?.state === 'completed' ||
-    latestBatch?.state === 'done' ||
-    latestBatch?.state === 'failed' ||
-    latestBatch?.state === 'cancelled';
+  const batchCompleted = latestBatch ? isBatchCompleted(latestBatch) : false;
   const pct =
-    batchTotal > 0 ? Math.min(100, Math.round((Math.min(batchDone, batchTotal) / batchTotal) * 100)) : 0;
+    batchCompleted && latestBatch?.state === 'succeeded'
+      ? 100
+      : batchTotal > 0
+        ? Math.min(100, Math.round((Math.min(batchDone, batchTotal) / batchTotal) * 100))
+        : 0;
 
   const batchNoticeKey = latestBatch ? `batch:${latestBatch.id}:${latestBatch.state}` : '';
   const showBatchBanner = Boolean(
     latestBatch && (!batchCompleted || !dismissedNotices.includes(batchNoticeKey)),
   );
 
-  const stageOrder = ['keyframe', 'video', 'matte', 'qa'] as const;
-  const activeStageIdx = latestBatch?.stage
-    ? Math.max(0, stageOrder.indexOf(latestBatch.stage as (typeof stageOrder)[number]))
-    : 3;
-
-  const openSlotCommentModal = async (slot: StickerSlot) => {
-    void hapticTap();
-    setCommentTargetSlot(slot);
-    setCommentText('');
-    setSlotComments([]);
-    setLoadingSlotComments(true);
-    try {
-      const list = await getRuntime().api.getSlotComments(slot.id);
-      setSlotComments(list.filter((c) => c.status === 'open'));
-    } catch {
-      setSlotComments([]);
-    } finally {
-      setLoadingSlotComments(false);
-    }
-  };
-
-  const handleSaveSlotComment = async () => {
-    if (!commentTargetSlot || savingComment) return;
-    const trimmed = commentText.trim();
-    if (!trimmed) {
-      showToast(t('s3CommentNeedText'), 'amber');
-      return;
-    }
-    setSavingComment(true);
-    try {
-      const champId =
-        commentTargetSlot.champion_id ||
-        commentTargetSlot.champion_candidate_id ||
-        commentTargetSlot.champion?.id ||
-        undefined;
-      await getRuntime().api.createSlotComment(commentTargetSlot.id, {
-        candidate_id: champId,
-        text: trimmed,
-        chips: [],
-        author: 'user',
-      });
-      adjustSlotOpenCommentsLocal(commentTargetSlot.id, 1);
-      void hapticSuccess();
-      showToast(t('s3CommentSavedToast'), 'mint');
-      setCommentText('');
-      setCommentTargetSlot(null);
-      void refreshSlotsOnly(activeProjectId ?? undefined);
-    } catch (err) {
-      showToast(errorText(err, t), 'danger');
-    } finally {
-      setSavingComment(false);
-    }
-  };
+  const activeStageIdx = latestBatch ? resolveBatchStageIndex(latestBatch, slots) : 0;
 
   const handleDeleteComment = async (commentId: string, slotId: string) => {
     try {
       await getRuntime().api.deleteComment(commentId);
-      setSlotComments((prev) => prev.filter((c) => c.id !== commentId));
       setInboxComments((prev) => prev.filter((c) => c.id !== commentId));
       adjustSlotOpenCommentsLocal(slotId, -1);
       void hapticTap();
@@ -207,9 +153,8 @@ export function StickerBoardScreen() {
     setInboxLoading(true);
     try {
       const candidateSlots = slots.filter((s) => (s.open_comments ?? 0) > 0);
-      const targets = candidateSlots.length > 0 ? candidateSlots : [];
       const fetched = await Promise.all(
-        targets.map(async (slot) => {
+        candidateSlots.map(async (slot) => {
           const list = await getRuntime().api.getSlotComments(slot.id).catch(() => [] as SlotComment[]);
           return list
             .filter((c) => c.status === 'open')
@@ -296,7 +241,7 @@ export function StickerBoardScreen() {
         </div>
       </header>
 
-      {/* Swipe-Dismissible Batch Progress Banner */}
+      {/* Swipe-Dismissible Batch Progress Banner (Sticker batches only) */}
       {showBatchBanner && latestBatch && (
         <SwipeDismissBanner
           canDismiss={Boolean(batchCompleted)}
@@ -403,7 +348,7 @@ export function StickerBoardScreen() {
         )}
       </div>
 
-      {/* 2-Column Sticker Grid */}
+      {/* 2-Column Clean Sticker Grid (tap any card for large GIF + Fine-Tune + Comment inside) */}
       {filteredSlots.length === 0 ? (
         <div className="card" style={{ marginTop: 12, padding: 24, textAlign: 'center', color: 'var(--taupe)' }}>
           {t('s3EmptyBoard')}
@@ -430,6 +375,15 @@ export function StickerBoardScreen() {
             );
             const openCount = slot.open_comments ?? 0;
 
+            const openDetail = () => {
+              void hapticTap();
+              pushSubScreen({
+                type: 'fine-tune',
+                slotId: slot.id,
+                candidateId: championId || undefined,
+              });
+            };
+
             return (
               <div
                 key={slot.id}
@@ -438,259 +392,136 @@ export function StickerBoardScreen() {
               >
                 <button
                   type="button"
-                  className={`stk-mat ${st === 'gen' ? 'gen-mat' : 'dot-mat'}`}
-                  onClick={() => {
-                    void hapticTap();
-                    pushSubScreen({
-                      type: 'fine-tune',
-                      slotId: slot.id,
-                      candidateId: championId || undefined,
-                    });
-                  }}
+                  style={{ width: '100%', textAlign: 'left', display: 'block' }}
+                  data-testid={`board-card-open-${slot.id}`}
+                  onClick={openDetail}
                 >
-                  <span
-                    className="num-font"
-                    style={{ position: 'absolute', top: 6, left: 7, fontSize: 10, color: 'var(--taupe)' }}
-                  >
-                    #{String(slot.ordinal ?? slot.ord ?? idx + 1).padStart(2, '0')}
-                  </span>
-
-                  {st === 'pass' && (
-                    <span className="qa-pill pass">
-                      <Icon name="check" size={9} strokeWidth={3} />
-                      <span>{t('s3QaPass')}</span>
+                  <div className={`stk-mat ${st === 'gen' ? 'gen-mat' : 'dot-mat'}`}>
+                    <span
+                      className="num-font"
+                      style={{ position: 'absolute', top: 6, left: 7, fontSize: 10, color: 'var(--taupe)' }}
+                    >
+                      #{String(slot.ordinal ?? slot.ord ?? idx + 1).padStart(2, '0')}
                     </span>
-                  )}
-                  {st === 'warn' && (
-                    <span className="qa-pill warn">
-                      <Icon name="alert" size={9} strokeWidth={2.6} />
-                      <span>{formatChipLabel(firstQaIssue, t)}</span>
-                    </span>
-                  )}
-                  {st === 'gen' && (
-                    <span className="qa-pill gen">{t('s3QaGen')}</span>
-                  )}
 
-                  {st === 'gen' ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-                      <svg width="42" height="42" viewBox="0 0 46 46">
-                        <circle cx="23" cy="23" r="18" fill="none" stroke="#D5E5FC" strokeWidth="4.2" />
-                        <circle
-                          cx="23"
-                          cy="23"
-                          r="18"
-                          fill="none"
-                          stroke="#2E7CF6"
-                          strokeWidth="4.2"
-                          strokeLinecap="round"
-                          strokeDasharray="113.1"
-                          strokeDashoffset={113.1 - (113.1 * progress) / 100}
-                          transform="rotate(-90 23 23)"
-                        />
-                      </svg>
-                      <span className="num-font" style={{ fontSize: 10.5, color: 'var(--sky-deep)' }}>
-                        {progress}%
+                    {st === 'pass' && (
+                      <span className="qa-pill pass">
+                        <Icon name="check" size={9} strokeWidth={3} />
+                        <span>{t('s3QaPass')}</span>
                       </span>
+                    )}
+                    {st === 'warn' && (
+                      <span className="qa-pill warn">
+                        <Icon name="alert" size={9} strokeWidth={2.6} />
+                        <span>{formatChipLabel(firstQaIssue, t)}</span>
+                      </span>
+                    )}
+                    {st === 'gen' && (
+                      <span className="qa-pill gen">{t('s3QaGen')}</span>
+                    )}
+
+                    {st === 'gen' ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                        <svg width="42" height="42" viewBox="0 0 46 46">
+                          <circle cx="23" cy="23" r="18" fill="none" stroke="#D5E5FC" strokeWidth="4.2" />
+                          <circle
+                            cx="23"
+                            cy="23"
+                            r="18"
+                            fill="none"
+                            stroke="#2E7CF6"
+                            strokeWidth="4.2"
+                            strokeLinecap="round"
+                            strokeDasharray="113.1"
+                            strokeDashoffset={113.1 - (113.1 * progress) / 100}
+                            transform="rotate(-90 23 23)"
+                          />
+                        </svg>
+                        <span className="num-font" style={{ fontSize: 10.5, color: 'var(--sky-deep)' }}>
+                          {progress}%
+                        </span>
+                      </div>
+                    ) : (
+                      <CachedStickerImg
+                        src={thumbUrl}
+                        alt={getSlotName(slot)}
+                        className="sticker-img"
+                        style={{ width: 96, height: 96 }}
+                      />
+                    )}
+                  </div>
+
+                  <div style={{ padding: '7px 4px 2px' }}>
+                    <div className="sec-row" style={{ gap: 4 }}>
+                      <span
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 700,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {getSlotName(slot)}
+                      </span>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                        {openCount > 0 && (
+                          <span
+                            className="info-pill num-font"
+                            style={{ padding: '1px 5px', fontSize: 9.5, gap: 2 }}
+                            data-testid={`card-comment-count-${slot.id}`}
+                          >
+                            <Icon name="comment" size={9} color="var(--sky-deep)" />
+                            <span>{openCount}</span>
+                          </span>
+                        )}
+                        <span className="num-font" style={{ fontSize: 10, color: 'var(--taupe-soft)' }}>
+                          v{champion?.seq ?? 1}
+                        </span>
+                      </div>
                     </div>
-                  ) : (
-                    <CachedStickerImg
-                      src={thumbUrl}
-                      alt={getSlotName(slot)}
-                      className="sticker-img"
-                      style={{ width: 92, height: 92 }}
-                    />
-                  )}
+                    {(isTextlessSlot(slot) || hasDistinctCaption(slot)) && (
+                      <div
+                        style={{
+                          marginTop: 2,
+                          fontSize: 10.5,
+                          color: isTextlessSlot(slot) ? 'var(--taupe-soft)' : 'var(--persimmon-deep)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {isTextlessSlot(slot)
+                          ? t('s2NoCaptionBadge')
+                          : t('s2StickerTextBadge', { text: getSlotCaption(slot) })}
+                      </div>
+                    )}
+                  </div>
                 </button>
 
-                <div style={{ padding: '7px 4px 2px' }}>
-                  <div className="sec-row">
-                    <span
-                      style={{
-                        fontSize: 13,
-                        fontWeight: 700,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {getSlotName(slot)}
-                    </span>
-                    <span className="num-font" style={{ fontSize: 10, color: 'var(--taupe-soft)' }}>
-                      v{champion?.seq ?? 1}
-                    </span>
-                  </div>
-                  {(isTextlessSlot(slot) || hasDistinctCaption(slot)) && (
-                    <div
-                      style={{
-                        marginTop: 2,
-                        fontSize: 10.5,
-                        color: isTextlessSlot(slot) ? 'var(--taupe-soft)' : 'var(--persimmon-deep)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {isTextlessSlot(slot)
-                        ? t('s2NoCaptionBadge')
-                        : t('s2StickerTextBadge', { text: getSlotCaption(slot) })}
-                    </div>
-                  )}
-
-                  {/* Icon-only Fine-Tune + optional PK + Comment Icon */}
-                  <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
+                {hasChallenger && (
+                  <div style={{ marginTop: 6, display: 'flex' }}>
                     <button
                       type="button"
-                      className="soft-pill white"
-                      style={{ flex: 1, justifyContent: 'center', padding: '5px 8px' }}
-                      aria-label={t('s3ActionFineTune')}
-                      data-testid={`finetune-btn-${slot.id}`}
+                      className="safe-pill"
+                      style={{ width: '100%', justifyContent: 'center', padding: '4px 8px', fontSize: 10.5 }}
+                      data-testid={`pk-btn-${slot.id}`}
                       onClick={() =>
                         pushSubScreen({
-                          type: 'fine-tune',
+                          type: 'version-pk',
                           slotId: slot.id,
-                          candidateId: championId || undefined,
+                          leftId: repliedThread?.base_candidate_id || championId || undefined,
+                          rightId: repliedThread?.new_candidate_id || undefined,
                         })
                       }
                     >
-                      <Icon name="sliders" size={13} color="var(--persimmon)" />
-                    </button>
-
-                    {hasChallenger && (
-                      <button
-                        type="button"
-                        className="safe-pill"
-                        style={{ padding: '4px 6px', fontSize: 10, flexShrink: 0 }}
-                        data-testid={`pk-btn-${slot.id}`}
-                        onClick={() =>
-                          pushSubScreen({
-                            type: 'version-pk',
-                            slotId: slot.id,
-                            leftId: repliedThread?.base_candidate_id || championId || undefined,
-                            rightId: repliedThread?.new_candidate_id || undefined,
-                          })
-                        }
-                      >
-                        {t('s3ActionPk', { seq: repliedThread?.new_seq ?? (champion?.seq ?? 1) + 1 })}
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      className={openCount > 0 ? 'info-pill' : 'soft-pill white'}
-                      style={{ flex: 1, justifyContent: 'center', padding: '5px 8px', gap: 4 }}
-                      aria-label={t('s3CommentBtnLabel')}
-                      data-testid={`comment-btn-${slot.id}`}
-                      onClick={() => void openSlotCommentModal(slot)}
-                    >
-                      <Icon name="comment" size={13} color={openCount > 0 ? 'var(--sky-deep)' : 'var(--sky)'} />
-                      {openCount > 0 && <span className="num-font" style={{ fontSize: 10.5 }}>{openCount}</span>}
+                      {t('s3ActionPk', { seq: repliedThread?.new_seq ?? (champion?.seq ?? 1) + 1 })}
                     </button>
                   </div>
-                </div>
+                )}
               </div>
             );
           })}
-        </div>
-      )}
-
-      {/* Lightweight Per-Sticker Comment Modal (Comment input only, no intents/character meta) */}
-      {commentTargetSlot && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('s3CommentModalTitle')}
-          onClick={() => {
-            if (!savingComment) setCommentTargetSlot(null);
-          }}
-        >
-          <div
-            className="modal-sheet"
-            onClick={(e) => e.stopPropagation()}
-            data-testid="slot-comment-modal"
-          >
-            <div className="sec-row" style={{ marginBottom: 12 }}>
-              <span style={{ fontSize: 15.5, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                <Icon name="comment" size={16} color="var(--sky)" />
-                <span>
-                  #{String(commentTargetSlot.ordinal ?? commentTargetSlot.ord ?? 1).padStart(2, '0')}{' '}
-                  {getSlotName(commentTargetSlot)}
-                </span>
-              </span>
-              <button
-                type="button"
-                className="icon-btn sm"
-                aria-label={t('close')}
-                disabled={savingComment}
-                onClick={() => setCommentTargetSlot(null)}
-              >
-                <Icon name="close" size={14} />
-              </button>
-            </div>
-
-            <textarea
-              rows={4}
-              className="sf-textarea"
-              style={{ minHeight: 104, fontSize: 13.5, lineHeight: 1.55 }}
-              maxLength={4000}
-              placeholder={t('s3CommentPlaceholder')}
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              data-testid="slot-comment-input"
-            />
-
-            <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ flex: 1 }}
-                disabled={savingComment}
-                onClick={() => setCommentTargetSlot(null)}
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ flex: 1.3 }}
-                disabled={savingComment}
-                onClick={() => void handleSaveSlotComment()}
-                data-testid="slot-comment-save-btn"
-              >
-                <Icon name="check" size={15} strokeWidth={2.5} />
-                <span>{savingComment ? t('loading') : t('s3CommentSaveBtn')}</span>
-              </button>
-            </div>
-
-            {!loadingSlotComments && slotComments.length > 0 && (
-              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-                <div className="sec-label" style={{ marginBottom: 8 }}>
-                  {t('s3ExistingCommentsTitle', { count: slotComments.length })}
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {slotComments.map((cm) => (
-                    <div
-                      key={cm.id}
-                      className="card"
-                      style={{ padding: '8px 10px', display: 'flex', alignItems: 'flex-start', gap: 8 }}
-                    >
-                      <span style={{ flex: 1, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}>
-                        {cm.text}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={t('delete')}
-                        style={{ color: 'var(--taupe-soft)', padding: 2 }}
-                        onClick={() => void handleDeleteComment(cm.id, commentTargetSlot.id)}
-                      >
-                        <Icon name="trash" size={13} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       )}
 
@@ -811,15 +642,17 @@ export function StickerBoardScreen() {
                 <div className="sec-label" style={{ marginBottom: 8 }}>
                   {t('s3RepliedReadyTitle', { count: repliedThreads.length })}
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {repliedThreads.slice(0, 5).map((th) => (
-                    <div key={th.id} className="thread-card" style={{ marginTop: 0, padding: '8px 10px' }}>
-                      <div style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 700, color: '#105A44' }}>
-                        {t('s5ThreadRepliedTitle', {
-                          ord: String(th.slot_ord ?? 1).padStart(2, '0'),
-                          caption: th.slot_caption || '',
-                          seq: th.new_seq ?? 2,
-                        })}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {repliedThreads.map((th) => (
+                    <div key={th.id} className="thread-card">
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: '#105A44' }}>
+                          {t('s5ThreadRepliedTitle', {
+                            ord: String(th.slot_ord ?? 1).padStart(2, '0'),
+                            caption: th.slot_caption || th.subject,
+                            seq: th.new_seq ?? 2,
+                          })}
+                        </div>
                       </div>
                       {th.slot_id && (
                         <button
@@ -835,7 +668,7 @@ export function StickerBoardScreen() {
                             });
                           }}
                         >
-                          <span>{t('s5GoPkAdopt')}</span>
+                          {t('s5GoPkAdopt')}
                         </button>
                       )}
                     </div>

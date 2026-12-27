@@ -65,19 +65,14 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
   expect(orderOk).toBe(true);
 
   // AI Auto-Think button -> opens 3-option modal -> pick 1 -> fills requirement box
+  // Ideation runs must NOT pollute the Character Generation Progress card
   await page.getByTestId('ai-auto-think-btn').click();
   await expect(page.getByTestId('ai-think-modal')).toBeVisible();
   await expect(page.locator('[data-testid^="ai-think-option-"]')).toHaveCount(3);
   await page.getByTestId('ai-think-option-0').click();
   await expect(page.getByTestId('ai-think-modal')).toBeHidden();
   await expect(page.getByTestId('master-requirement-input')).not.toHaveValue('');
-
-  // Dismiss completed master ideation notice banner
-  const dismissMasterBtn = page.getByTestId('dismiss-master-progress-btn');
-  if (await dismissMasterBtn.isVisible().catch(() => false)) {
-    await dismissMasterBtn.click();
-    await expect(page.getByTestId('master-progress-card')).toBeHidden();
-  }
+  await expect(page.getByTestId('master-progress-card')).toHaveCount(0);
 
   // Delete candidate character with confirmation modal (cancel keeps it, confirm deletes it)
   const altDeleteBtn = page.locator('[data-testid^="master-alt-"] [data-testid^="delete-candidate-btn-"]').first();
@@ -145,50 +140,50 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
   await expect(page.getByTestId('confirm-delete-slot-modal')).toBeHidden();
   await expect(page.locator('[data-testid^="idea-slot-"]')).toHaveCount(slotsBeforeAdd);
 
-  // Custom numeric AI ideation count (3 slots) -> auto-appends 3 unique slots at the end
+  // Custom numeric AI ideation count with - / + steppers -> auto-appends 3 unique slots at the end
+  await expect(page.getByTestId('ideas-count-input')).toHaveValue('8');
+  await page.getByTestId('ideas-count-dec-btn').click();
+  await expect(page.getByTestId('ideas-count-input')).toHaveValue('7');
+  await page.getByTestId('ideas-count-inc-btn').click();
+  await expect(page.getByTestId('ideas-count-input')).toHaveValue('8');
   await page.getByTestId('ideas-count-input').fill('3');
   await page.getByTestId('ideate-btn').click();
   await expect(page.locator('[data-testid^="idea-slot-"]')).toHaveCount(slotsBeforeAdd + 3);
 
-  // 4. Screen 03 Sticker Board (Comments Workflow + Icon-Only Fine-Tune + No Keyframe Gate)
+  // 4. Screen 03 Sticker Board (Clean Cards: no external Fine-Tune/Comment buttons; tap card -> large GIF + Comment)
   await page.getByTestId('tab-board').click();
   await expect(page.getByTestId('screen-board')).toBeVisible();
   // Verify QA defect codes are localized and keyframe banner is absent
   await expect(page.getByTestId('screen-board')).not.toContainText('white_rim');
   await expect(page.getByTestId('accept-top-banner')).toHaveCount(0);
+  // External Fine-Tune and Comment buttons are removed from Board cards
+  await expect(page.locator('[data-testid^="finetune-btn-"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="comment-btn-"]')).toHaveCount(0);
 
-  // Fine-Tune button is icon-only (zero text inside)
-  const firstFineTuneBtn = page.locator('[data-testid^="finetune-btn-"]').first();
-  await expect(firstFineTuneBtn).toBeVisible();
-  expect((await firstFineTuneBtn.innerText()).trim()).toBe('');
+  // Tap first sticker card directly to open Screen 04 Large GIF + Fine-Tune + Comment
+  await page.locator('[data-testid^="board-card-open-"]').first().click();
 
-  // Add lightweight comment on first sticker (no intent chips / no character meta)
-  const firstCommentBtn = page.locator('[data-testid^="comment-btn-"]').first();
-  await firstCommentBtn.click();
+  // 5. Screen 04 Large GIF & Fine-Tune (Large live GIF + Comment button to left of Save)
+  await expect(page.getByTestId('screen-fine-tune')).toBeVisible();
+  await expect(page.getByTestId('finetune-gif-preview')).toBeVisible();
+  await expect(page.getByTestId('finetune-email-btn')).toHaveCount(0);
+  await expect(page.getByTestId('screen-fine-tune')).not.toContainText('v1 / v2');
+
+  // Verify Comment button sits strictly to the left of Save button
+  const commentLeftOfSave = await page.evaluate(() => {
+    const c = document.querySelector('[data-testid="finetune-comment-btn"]')?.getBoundingClientRect();
+    const s = document.querySelector('[data-testid="finetune-save-btn"]')?.getBoundingClientRect();
+    return Boolean(c && s && c.right <= s.left + 2);
+  });
+  expect(commentLeftOfSave).toBe(true);
+
+  // Add lightweight comment right inside Fine-Tune screen
+  await page.getByTestId('finetune-comment-btn').click();
   await expect(page.getByTestId('slot-comment-modal')).toBeVisible();
   await expect(page.locator('[data-testid^="intent-chip-"]')).toHaveCount(0);
   await page.getByTestId('slot-comment-input').fill('Make eyes brighter and smooth right ear edge');
   await page.getByTestId('slot-comment-save-btn').click();
   await expect(page.getByTestId('slot-comment-modal')).toBeHidden();
-  await expect(page.getByTestId('board-comments-badge')).toBeVisible();
-
-  // Open top-right pending comments inbox & send ALL comments to AI in 1 tap
-  await page.getByTestId('board-comments-btn').click();
-  await expect(page.getByTestId('board-comments-modal')).toBeVisible();
-  await expect(page.getByTestId('board-comments-modal')).toContainText('Make eyes brighter and smooth right ear edge');
-  await page.getByTestId('send-all-comments-btn').click();
-  await expect(page.getByTestId('board-comments-modal')).toBeHidden();
-
-  // Verify fake backend dispatch wrapper captured the consolidated batch request
-  await expect
-    .poll(() => existsSync(stack.emailLogPath) && readFileSync(stack.emailLogPath, 'utf8').includes('Make eyes brighter'))
-    .toBe(true);
-
-  // 5. Screen 04 Fine-Tune WYSIWYG Canvas (Pure Fine-Tune: no v1/v2 pill, no AI button)
-  await firstFineTuneBtn.click();
-  await expect(page.getByTestId('screen-fine-tune')).toBeVisible();
-  await expect(page.getByTestId('finetune-email-btn')).toHaveCount(0);
-  await expect(page.getByTestId('screen-fine-tune')).not.toContainText('v1 / v2');
 
   const canvas = page.getByTestId('finetune-canvas');
   await expect(canvas).toBeVisible();
@@ -210,11 +205,24 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
   await expect(goPkBtn).toBeVisible();
   await goPkBtn.click();
 
-  // 6. Version PK Modal
+  // 6. Version PK Modal -> back to Fine-Tune -> back to Board -> send all pending comments
   await expect(page.getByTestId('screen-version-pk')).toBeVisible();
   await page.getByTestId('pk-adopt-right-btn').click();
   await expect(page.getByTestId('screen-fine-tune')).toBeVisible();
   await page.getByTestId('finetune-back-btn').click();
+
+  await expect(page.getByTestId('screen-board')).toBeVisible();
+  await expect(page.getByTestId('board-comments-badge')).toBeVisible();
+  await page.getByTestId('board-comments-btn').click();
+  await expect(page.getByTestId('board-comments-modal')).toBeVisible();
+  await expect(page.getByTestId('board-comments-modal')).toContainText('Make eyes brighter and smooth right ear edge');
+  await page.getByTestId('send-all-comments-btn').click();
+  await expect(page.getByTestId('board-comments-modal')).toBeHidden();
+
+  // Verify fake backend dispatch wrapper captured the consolidated batch request
+  await expect
+    .poll(() => existsSync(stack.emailLogPath) && readFileSync(stack.emailLogPath, 'utf8').includes('Make eyes brighter'))
+    .toBe(true);
 
   // 7. Screen 06 Export WeChat Release ZIP + Enlarged Guide Art Feedback Modal
   await page.getByTestId('tab-export').click();
