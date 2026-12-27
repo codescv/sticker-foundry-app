@@ -1,0 +1,34 @@
+{
+  "name": "sticker-foundry-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Sticker Foundry Mobile — Capacitor Android client, Cloud Run relay, and passive host bridge.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0",
+    "pnpm": ">=10.34.5"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "build": "pnpm -r --if-present run build",
+    "dev:relay": "pnpm --filter @sticker-foundry/relay dev",
+    "dev:bridge": "pnpm --filter @sticker-foundry/bridge dev",
+    "dev:client": "pnpm --filter @sticker-foundry/client dev",
+    "check:native": "node scripts/check-native-deps.mjs",
+    "check:terms": "node scripts/check-terms.mjs",
+    "env:check": "./scripts/dev-env.sh sh -c 'command -v node pnpm'",
+    "build:apk": "bash scripts/build-android.sh",
+    "release:ota": "node scripts/release-ota.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "@types/node": "~22.20.5",
+    "typescript": "~5.9.3",
+    "vite": "^6.3.5",
+    "vitest": "^4.1.0"
+  }
+}

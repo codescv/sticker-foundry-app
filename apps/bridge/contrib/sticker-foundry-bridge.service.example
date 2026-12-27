@@ -1,0 +1,27 @@
+[Unit]
+Description=Sticker Foundry Passive Host Bridge Daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Store secrets & paths in a chmod 0600 env file outside this repository:
+#   RELAY_URL=wss://relay.example.com/engine
+#   ENGINE_TOKEN=<secret-from-secret-manager>
+#   BRIDGE_MODE=passive
+#   STUDIO_BACKEND_DIR=/path/to/sticker_foundry/studio
+#   STUDIO_DATA_DIR=%h/.local/share/sticker_foundry
+#   BRIDGE_STATE_DIR=%h/.local/state/sticker-foundry-bridge
+#   AGENT_EMAIL=agent@example.com
+#   EMAIL_CMD=%h/.local/bin/sf-send-mail
+#   BRIDGE_PAID_HOURLY_CAP=0
+EnvironmentFile=%h/.config/sticker-foundry/bridge.env
+ExecStart=/usr/bin/env node /path/to/sticker-foundry-app/apps/bridge/dist/cli.js start
+# Auto-restarts cleanly when schema/mtime skew watchdog exits with code 75 (EX_TEMPFAIL).
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

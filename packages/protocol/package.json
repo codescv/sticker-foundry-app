@@ -1,0 +1,22 @@
+{
+  "name": "@sticker-foundry/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sticker Foundry wire protocol v1: Zod schemas, sfdt1 device tokens, pairing URI parser, media contracts, and mobile WYSIWYG patch bounds.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "build": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vitest": "^4.1.0"
+  }
+}

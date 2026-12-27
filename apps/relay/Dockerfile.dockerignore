@@ -1,0 +1,17 @@
+**/node_modules
+**/dist
+**/coverage
+**/.vite
+**/*.log
+**/.env
+**/.env.*
+.git
+apps/relay/.local-media
+apps/client
+apps/bridge
+e2e
+**/*.jks
+**/*.keystore
+**/keystore.properties
+**/*.pem
+.check-terms.local.json
