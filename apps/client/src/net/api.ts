@@ -635,7 +635,7 @@ export class StudioApiClient {
 
   async sendAgentEmail(payload: {
     project_id: string;
-    scope: 'slot' | 'master' | 'art' | 'batch_comments';
+    scope: 'slot' | 'master' | 'art' | 'batch_comments' | 'batch_generate';
     slot_id?: string;
     slot_ids?: string[];
     comment_ids?: string[];

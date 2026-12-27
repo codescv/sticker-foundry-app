@@ -248,9 +248,12 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
   await page.getByTestId('ideate-btn').click();
   await expect(page.locator('[data-testid^="idea-slot-"]')).toHaveCount(slotsBeforeAdd + 3);
 
+  // Batch Generate CTA dispatches quality-gated brief to rear Agent, navigates to Board, and shows Agent progress banner
+  await page.getByTestId('batch-generate-btn').click();
+
   // 4. Screen 03 Sticker Board (Clean Cards: no external Fine-Tune/Comment buttons; tap card -> large GIF + Comment)
-  await page.getByTestId('tab-board').click();
   await expect(page.getByTestId('screen-board')).toBeVisible();
+  await expect(page.getByTestId('agent-batch-banner')).toBeVisible();
   // Verify QA defect codes are localized and keyframe banner is absent
   await expect(page.getByTestId('screen-board')).not.toContainText('white_rim');
   await expect(page.getByTestId('accept-top-banner')).toHaveCount(0);

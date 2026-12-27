@@ -49,6 +49,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
 
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const slots = useStudioStore((s) => s.slots);
+  const threads = useStudioStore((s) => s.threads);
   const refreshProjectData = useStudioStore((s) => s.refreshProjectData);
   const refreshSlotsOnly = useStudioStore((s) => s.refreshSlotsOnly);
   const adjustSlotOpenCommentsLocal = useStudioStore((s) => s.adjustSlotOpenCommentsLocal);
@@ -101,8 +102,11 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
     slot?.champion?.id ||
     slot?.latest_candidate?.id;
 
+  const hasPendingAgentThread = threads.some(
+    (th) => th.scope === 'slot' && th.slot_id === slotId && th.status === 'pending',
+  );
   const liveGifUrl = resolveGifPreviewUrl(candidate, slot);
-  const slotBoardStatus = slot ? resolveBoardSlotStatus(slot) : 'draft';
+  const slotBoardStatus = slot ? resolveBoardSlotStatus(slot, hasPendingAgentThread ? new Set([slotId]) : null) : 'draft';
   const isSlotGenerating = slotBoardStatus === 'gen';
   const genPct = slot ? resolveSlotProgressPct(slot) : 12;
   const genStageKey = slot ? resolveSlotStageKey(slot) : 'keyframe';
@@ -120,8 +124,14 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
     if (!activeProjectId || !slot || startingGen) return;
     setStartingGen(true);
     try {
-      await getRuntime().api.startBatchRun(activeProjectId, [slot.id], 'full');
+      await getRuntime().api.sendAgentEmail({
+        project_id: activeProjectId,
+        scope: 'batch_generate',
+        slot_ids: [slot.id],
+        include_current_asset: true,
+      });
       void hapticSuccess();
+      showToast(t('s2BatchDispatchedToast', { count: 1 }), 'mint');
       await refreshProjectData(activeProjectId);
     } catch (err) {
       showToast(errorText(err, t), 'danger');
@@ -627,10 +637,12 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
                 <>
                   <Icon name="spinner" size={28} color="var(--sky-deep)" />
                   <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>
-                    {t('s4GeneratingTitle')}
+                    {hasPendingAgentThread && !slot?.active_job ? t('s4AgentGeneratingTitle') : t('s4GeneratingTitle')}
                   </div>
                   <div className="info-pill num-font" style={{ fontSize: 12 }}>
-                    {t('s4GeneratingStage', { stage: genStageLabel, pct: genPct })}
+                    {hasPendingAgentThread && !slot?.active_job
+                      ? t('s3AgentSlotPending')
+                      : t('s4GeneratingStage', { stage: genStageLabel, pct: genPct })}
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--taupe)', maxWidth: 260, lineHeight: 1.5 }}>
                     {t('s4GeneratingDesc')}

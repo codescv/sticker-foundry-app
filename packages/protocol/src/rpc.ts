@@ -188,7 +188,7 @@ export type ArtRole = z.infer<typeof ArtRoleSchema>;
 export const AgentEmailReqSchema = z
   .object({
     project_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    scope: z.enum(['slot', 'master', 'art', 'batch_comments']),
+    scope: z.enum(['slot', 'master', 'art', 'batch_comments', 'batch_generate']),
     slot_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
     slot_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(64).optional(),
     comment_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(200).optional(),
@@ -209,8 +209,12 @@ export const AgentEmailReqSchema = z
     if (v.scope === 'slot' && !v.slot_id) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['slot_id'], message: 'slot_id is required when scope is slot' });
     }
-    if (v.scope === 'batch_comments' && (!v.slot_ids || v.slot_ids.length === 0)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['slot_ids'], message: 'slot_ids must be non-empty when scope is batch_comments' });
+    if ((v.scope === 'batch_comments' || v.scope === 'batch_generate') && (!v.slot_ids || v.slot_ids.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['slot_ids'],
+        message: `slot_ids must be non-empty when scope is ${v.scope}`,
+      });
     }
     if (v.scope === 'art') {
       if (!v.album_id) {
@@ -222,6 +226,7 @@ export const AgentEmailReqSchema = z
     }
     const hasFeedback =
       v.scope === 'batch_comments' ||
+      v.scope === 'batch_generate' ||
       v.note.trim().length > 0 ||
       (v.chips && v.chips.length > 0) ||
       (v.intent_tags && v.intent_tags.length > 0) ||

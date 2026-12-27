@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
 import { SwipeDismissBanner } from '../components/SwipeDismissBanner';
@@ -69,25 +69,62 @@ export function StickerBoardScreen() {
   const [sendingBatchComments, setSendingBatchComments] = useState(false);
   const sendBatchLockRef = useRef(false);
 
+  const pendingSlotThreads = useMemo(
+    () => threads.filter((th) => th.scope === 'slot' && th.status === 'pending'),
+    [threads],
+  );
+  const pendingSlotIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const th of pendingSlotThreads) {
+      if (th.slot_id) set.add(th.slot_id);
+    }
+    return set;
+  }, [pendingSlotThreads]);
+
+  const agentBatchProgress = useMemo(() => {
+    if (pendingSlotThreads.length === 0) return null;
+    const activeSubjects = new Set(pendingSlotThreads.map((th) => th.subject));
+    const latestSentAt = Math.max(...pendingSlotThreads.map((th) => Number(th.sent_at) || 0));
+    const groupThreads = threads.filter(
+      (th) => th.scope === 'slot' && activeSubjects.has(th.subject),
+    );
+    const total = Math.max(pendingSlotThreads.length, groupThreads.length);
+    const pending = pendingSlotThreads.length;
+    const done = Math.max(0, total - pending);
+    const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+    return { total, done, pending, pct, latestSentAt };
+  }, [pendingSlotThreads, threads]);
+
+  useEffect(() => {
+    if (!activeProjectId || pendingSlotThreads.length === 0) return;
+    const timer = setInterval(() => {
+      void Promise.all([
+        refreshThreads(activeProjectId),
+        refreshSlotsOnly(activeProjectId),
+      ]);
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [activeProjectId, pendingSlotThreads.length, refreshSlotsOnly, refreshThreads]);
+
   const counts = useMemo(() => {
     let pass = 0;
     let warn = 0;
     let gen = 0;
     let openComments = 0;
     for (const s of slots) {
-      const k = resolveBoardSlotStatus(s);
+      const k = resolveBoardSlotStatus(s, pendingSlotIds);
       if (k === 'pass') pass += 1;
       else if (k === 'warn') warn += 1;
       else if (k === 'gen') gen += 1;
       openComments += s.open_comments ?? 0;
     }
     return { all: slots.length, pass, warn, gen, openComments };
-  }, [slots]);
+  }, [slots, pendingSlotIds]);
 
   const filteredSlots = useMemo(() => {
     if (filter === 'all') return slots;
-    return slots.filter((s) => resolveBoardSlotStatus(s) === filter);
-  }, [slots, filter]);
+    return slots.filter((s) => resolveBoardSlotStatus(s, pendingSlotIds) === filter);
+  }, [slots, filter, pendingSlotIds]);
 
   const repliedThreads = threads.filter((th) => th.status === 'replied' && th.scope === 'slot');
   const jobCountsTotal = latestBatch?.job_counts
@@ -223,6 +260,46 @@ export function StickerBoardScreen() {
         </div>
       </header>
 
+      {/* Active Agent Quality-Gated Generation / Revision Banner */}
+      {agentBatchProgress && (
+        <section
+          className="card"
+          style={{
+            marginBottom: 10,
+            padding: '12px 14px',
+            borderColor: 'var(--persimmon-ring)',
+            background: 'linear-gradient(180deg, #FFFDF9 0%, var(--persimmon-soft) 100%)',
+          }}
+          data-testid="agent-batch-banner"
+        >
+          <div className="sec-row">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
+              <Icon name="spinner" size={14} color="var(--persimmon)" />
+              <span>
+                {agentBatchProgress.done > 0
+                  ? t('s3AgentBannerProgress', {
+                      done: agentBatchProgress.done,
+                      total: agentBatchProgress.total,
+                    })
+                  : t('s3AgentBannerPending', { count: agentBatchProgress.pending })}
+              </span>
+            </div>
+            <span className="warn-pill num-font" style={{ fontSize: 10.5 }}>
+              {t('s3AgentBannerRemaining', { count: agentBatchProgress.pending })}
+            </span>
+          </div>
+          <div className="progress-track" style={{ marginTop: 8 }}>
+            <div
+              className="progress-fill"
+              style={{ width: `${Math.max(10, agentBatchProgress.pct)}%` }}
+            />
+          </div>
+          <div style={{ marginTop: 7, fontSize: 11.5, color: 'var(--ink-2)', lineHeight: 1.45 }}>
+            {t('s3AgentBannerDesc')}
+          </div>
+        </section>
+      )}
+
       {/* Swipe-Dismissible Batch Progress Banner (Sticker batches only) */}
       {showBatchBanner && latestBatch && (
         <SwipeDismissBanner
@@ -338,7 +415,8 @@ export function StickerBoardScreen() {
       ) : (
         <div className="s3-grid">
           {filteredSlots.map((slot, idx) => {
-            const st = resolveBoardSlotStatus(slot);
+            const isAgentPending = pendingSlotIds.has(slot.id);
+            const st = resolveBoardSlotStatus(slot, pendingSlotIds);
             const champion = slot.champion ?? slot.latest_candidate ?? slot.awaiting_picks?.[0];
             const championId = slot.champion_id || slot.champion_candidate_id || champion?.id;
             const thumbUrl = getSlotThumbUrl(slot);
@@ -392,13 +470,19 @@ export function StickerBoardScreen() {
                       #{String(slot.ordinal ?? slot.ord ?? idx + 1).padStart(2, '0')}
                     </span>
 
-                    {st === 'pass' && (
+                    {st === 'pass' && !isAgentPending && (
                       <span className="qa-pill pass">
                         <Icon name="check" size={9} strokeWidth={3} />
                         <span>{t('s3QaPass')}</span>
                       </span>
                     )}
-                    {st === 'warn' && (
+                    {isAgentPending && st !== 'gen' && (
+                      <span className="qa-pill gen" data-testid={`card-agent-pending-${slot.id}`}>
+                        <Icon name="spinner" size={9} />
+                        <span>{t('s3AgentSlotPending')}</span>
+                      </span>
+                    )}
+                    {st === 'warn' && !isAgentPending && (
                       <span className="qa-pill warn">
                         <Icon name="alert" size={9} strokeWidth={2.6} />
                         <span>{formatChipLabel(firstQaIssue, t)}</span>
@@ -438,7 +522,9 @@ export function StickerBoardScreen() {
                           />
                         </svg>
                         <span className="num-font" style={{ fontSize: 10.5, color: 'var(--sky-deep)' }}>
-                          {stageLabel} · {progress}%
+                          {isAgentPending && !slot.active_job
+                            ? t('s3AgentSlotPending')
+                            : `${stageLabel} · ${progress}%`}
                         </span>
                       </div>
                     ) : st === 'draft' || !thumbUrl ? (

@@ -46,7 +46,10 @@ export function hasReadyStickerAsset(slot: StickerSlot): boolean {
  * - `'draft'` when untouched (`'idea'`/`'draft'`) with zero ready candidates (never misclassified as `'pass'`).
  * - `'pass'` only when a ready sticker exists with passing/unknown QA.
  */
-export function resolveBoardSlotStatus(slot: StickerSlot): BoardSlotKind {
+export function resolveBoardSlotStatus(
+  slot: StickerSlot,
+  pendingAgentSlotIds?: ReadonlySet<string> | null,
+): BoardSlotKind {
   const activeJobState = (slot.active_job?.state || '').trim().toLowerCase();
   const slotStatus = (slot.status || '').trim().toLowerCase();
   const slotState = (slot.state || '').trim().toLowerCase();
@@ -54,6 +57,8 @@ export function resolveBoardSlotStatus(slot: StickerSlot): BoardSlotKind {
     .trim()
     .toLowerCase();
   const champStatus = (slot.champion?.status || slot.champion?.state || '').trim().toLowerCase();
+  const hasReady = hasReadyStickerAsset(slot);
+  const agentPending = Boolean(pendingAgentSlotIds?.has(slot.id));
 
   if (
     ACTIVE_JOB_STATES.has(activeJobState) ||
@@ -65,12 +70,13 @@ export function resolveBoardSlotStatus(slot: StickerSlot): BoardSlotKind {
     slotStatus === 'building' ||
     latestStatus === 'building' ||
     champStatus === 'building' ||
-    (slotStatus === 'in_progress' && latestStatus !== 'failed' && !hasReadyStickerAsset(slot))
+    (slotStatus === 'in_progress' && latestStatus !== 'failed' && !hasReady) ||
+    (agentPending && !hasReady)
   ) {
     return 'gen';
   }
 
-  if (!hasReadyStickerAsset(slot)) {
+  if (!hasReady) {
     if (slotStatus === 'failed' || latestStatus === 'failed' || champStatus === 'failed') {
       return 'warn';
     }

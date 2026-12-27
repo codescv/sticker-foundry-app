@@ -156,7 +156,7 @@ describe('Android APK updater helpers', () => {
     expect(res.apkSizeBytes).toBe(9876543);
     expect(res.apkUrl).toContain('github.com');
     expect(res.sha256SumsUrl).toContain('SHA256SUMS.txt');
-    expect(APP_VERSION).toBe('0.1.13');
+    expect(APP_VERSION).toBe('0.1.14');
   });
 });
 
@@ -281,6 +281,23 @@ describe('Board batch progress & GIF preview helpers', () => {
 
   it('classifies ungenerated idea slots as draft and in_progress/active_job slots as gen', () => {
     expect(resolveBoardSlotStatus({ id: 's_idea', caption: '早安', status: 'idea', champion: null })).toBe('draft');
+    expect(
+      resolveBoardSlotStatus(
+        { id: 's_idea', caption: '早安', status: 'idea', champion: null },
+        new Set(['s_idea']),
+      ),
+    ).toBe('gen');
+    expect(
+      resolveBoardSlotStatus(
+        {
+          id: 's_ready',
+          caption: '早安',
+          status: 'review',
+          champion: { id: 'c1', seq: 1, status: 'ready', gif240_url: '/m/a.gif', qa_verdict: 'pass' },
+        },
+        new Set(['s_ready']),
+      ),
+    ).toBe('pass');
     expect(
       resolveBoardSlotStatus({
         id: 's_inprog',

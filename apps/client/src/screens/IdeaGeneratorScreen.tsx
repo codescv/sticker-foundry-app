@@ -303,19 +303,18 @@ export function IdeaGeneratorScreen() {
 
   const handleStartBatch = async () => {
     if (!activeProjectId || selectedIds.size === 0 || startingBatch) return;
+    const slotIds = Array.from(selectedIds);
     setStartingBatch(true);
     try {
       const api = getRuntime().api;
-      // Ensure autopilot runs straight through without keyframe gate pauses.
-      if (activeProject?.settings?.autopilot !== 'full') {
-        await api
-          .patchProject(activeProjectId, {
-            settings: { ...(activeProject?.settings ?? {}), autopilot: 'full' },
-          })
-          .catch(() => undefined);
-      }
-      await api.startBatchRun(activeProjectId, Array.from(selectedIds), 'full');
+      await api.sendAgentEmail({
+        project_id: activeProjectId,
+        scope: 'batch_generate',
+        slot_ids: slotIds,
+        include_current_asset: true,
+      });
       void hapticSuccess();
+      showToast(t('s2BatchDispatchedToast', { count: slotIds.length }), 'mint');
       await refreshProjectData(activeProjectId);
       setTab('board');
     } catch (err) {

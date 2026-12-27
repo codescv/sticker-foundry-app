@@ -1149,5 +1149,75 @@ echo "---END---" >> "${logPath}"
     const commentsAfterFail = (afterFail.body as any).data.comments as Array<{ text: string; status: string }>;
     expect(commentsAfterFail.find((c) => c.text === 'Keep open on failed batch delivery')?.status).toBe('open');
     expect(commentsAfterFail.find((c) => c.text === 'Keep open on failed slot delivery')?.status).toBe('open');
+
+    // 5. scope='batch_generate' builds a full quality-gated brief with character profile,
+    //    frame-selection instructions, locked master attachment, and per-slot pending threads.
+    const emptyProjRes = await mock.dispatch({
+      method: 'POST',
+      pathname: '/api/projects',
+      body: { name: 'No Master Yet' },
+    });
+    const emptyProjId = (emptyProjRes.body as any).data.id;
+    const emptySlotRes = await mock.dispatch({
+      method: 'POST',
+      pathname: `/api/projects/${emptyProjId}/slots`,
+      body: { caption: 'Hi', meaning_word: 'Hi' },
+    });
+    const noMasterGen = await sender.send('dev_test_01', {
+      project_id: emptyProjId,
+      scope: 'batch_generate',
+      slot_ids: [(emptySlotRes.body as any).data.id],
+    });
+    expect(noMasterGen.status).toBe(422);
+    expect((noMasterGen.body as any).error.code).toBe('MASTER_NOT_LOCKED');
+
+    await mock.dispatch({
+      method: 'PATCH',
+      pathname: `/api/projects/${mock.defaultProjectId}`,
+      body: {
+        character_name: 'Plush Sheep',
+        character_bible: 'Warm-white 3D fluffy plush sheep',
+        prompt_rules: 'Borderless soft 3D plush, zero black ink outlines',
+        settings: { autopilot: 'full', key_default: 'green', ink_rim: { color: '#381D15', mix: 0, protect_vivid: true } },
+      },
+    });
+    const freshSlotRes = await mock.dispatch({
+      method: 'POST',
+      pathname: `/api/projects/${mock.defaultProjectId}/slots`,
+      body: {
+        caption: '',
+        meaning_word: 'Cozy Wave',
+        concept: {
+          start_desc: 'Sheep tilts head gently and waves paw',
+          end_edit: 'Raise paw higher with bright eyes',
+          motion: 'Soft waving arc with ears bouncing lightly',
+        },
+      },
+    });
+    const freshSlotId = (freshSlotRes.body as any).data.id as string;
+    const genRes = await sender.send('dev_test_01', {
+      project_id: mock.defaultProjectId,
+      scope: 'batch_generate',
+      slot_ids: ['slot_01', freshSlotId],
+      include_current_asset: true,
+    });
+    expect(genRes.status).toBe(200);
+    const genLog = fs.readFileSync(logPath, 'utf8');
+    expect(genLog).toContain('Batch Generate (2 Slots)');
+    expect(genLog).toContain('Plush Sheep');
+    expect(genLog).toContain('Warm-white 3D fluffy plush sheep');
+    expect(genLog).toContain('SOFT BORDERLESS');
+    expect(genLog).toContain('Curated Frame Selection & Loop Mode');
+    expect(genLog).toContain('fwd_idxs');
+    expect(genLog).toContain('Cozy Wave');
+    expect(genLog).toContain('[TEXTLESS]');
+    const pendingForFresh = threads
+      .listPending()
+      .filter((t) => t.scope === 'slot' && t.slot_id === freshSlotId);
+    expect(pendingForFresh).toHaveLength(1);
+    expect(pendingForFresh[0].base_seq).toBe(0);
+    mock.simulateAgentReply({ scope: 'slot', slotId: freshSlotId, label: 'Curated v1' });
+    const reconciledGen = await reconcilePendingThreads(mock, threads);
+    expect(reconciledGen.some((t) => t.slot_id === freshSlotId && t.new_seq === 1)).toBe(true);
   });
 });
