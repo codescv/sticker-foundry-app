@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ splash icon: Warm Washi disc with the Persimmon die-cut sticker mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M54,18a36,36 0,1 1,0 72a36,36 0,1 1,0 -72z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="18"
+                android:endX="54"
+                android:endY="90"
+                android:startColor="@color/ic_launcher_bg_top"
+                android:endColor="@color/ic_launcher_bg_bottom" />
+        </aapt:attr>
+    </path>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.72"
+        android:scaleY="0.72"
+        android:rotation="-5">
+        <path
+            android:fillColor="@color/ic_launcher_shadow"
+            android:pathData="M40,28.5 L68,28.5 Q82,28.5 82,42.5 L82,65.5 L63,84.5 L40,84.5 Q26,84.5 26,70.5 L26,42.5 Q26,28.5 40,28.5 Z" />
+        <path
+            android:fillColor="@color/ic_launcher_rim"
+            android:pathData="M40,26 L68,26 Q82,26 82,40 L82,63 L63,82 L40,82 Q26,82 26,68 L26,40 Q26,26 40,26 Z" />
+        <path
+            android:fillColor="@color/ic_launcher_stamp"
+            android:pathData="M40.5,29.5 L67.5,29.5 Q78.5,29.5 78.5,40.5 L78.5,61.5 L61.5,78.5 L40.5,78.5 Q29.5,78.5 29.5,67.5 L29.5,40.5 Q29.5,29.5 40.5,29.5 Z" />
+        <path
+            android:fillColor="@color/ic_launcher_stamp_fold_shadow"
+            android:pathData="M60.2,78.5 L60.2,65.2 Q60.2,60.2 65.2,60.2 L78.5,60.2 L78.5,61.5 L61.5,78.5 Z" />
+        <path
+            android:fillColor="@color/ic_launcher_stamp_peel"
+            android:pathData="M61.5,78.5 L61.5,66.5 Q61.5,61.5 66.5,61.5 L78.5,61.5 Z" />
+        <path
+            android:fillColor="@color/ic_launcher_mark"
+            android:pathData="M68,34 L69.5,37.5 L73,39 L69.5,40.5 L68,44 L66.5,40.5 L63,39 L66.5,37.5 Z" />
+        <path
+            android:fillColor="@color/ic_launcher_mark"
+            android:pathData="M43,49m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0 M58,49m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+        <path
+            android:fillColor="@color/ic_launcher_blush"
+            android:pathData="M37.5,55.5m-2.5,0a2.5,2.5 0,1 1,5.0 0a2.5,2.5 0,1 1,-5.0 0 M63.5,55.5m-2.5,0a2.5,2.5 0,1 1,5.0 0a2.5,2.5 0,1 1,-5.0 0" />
+        <path
+            android:pathData="M43,56.8 Q50.5,64.2 58,56.8"
+            android:strokeColor="@color/ic_launcher_mark"
+            android:strokeWidth="3.6"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

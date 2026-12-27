@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sticker Foundry</string>
+    <string name="title_activity_main">Sticker Foundry</string>
+    <string name="send_feedback_chooser_title">发送反馈邮件</string>
+    <string name="export_zip_chooser_title">分享表情包 ZIP</string>
+</resources>

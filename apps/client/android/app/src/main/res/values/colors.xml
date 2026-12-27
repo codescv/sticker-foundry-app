@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Neon Version A (Warm Tactile Paper Craft) design tokens -->
+    <color name="sf_washi">#FBF8F3</color>
+    <color name="sf_card">#FFFFFF</color>
+    <color name="sf_mat">#F7F2E9</color>
+    <color name="sf_mat_dot">#DFD5C6</color>
+    <color name="sf_ink">#231F1D</color>
+    <color name="sf_persimmon">#F05A37</color>
+    <color name="sf_persimmon_deep">#D94624</color>
+    <color name="sf_persimmon_peel">#FBD7CB</color>
+    <color name="sf_mint">#16A07A</color>
+
+    <color name="colorPrimary">#F05A37</color>
+    <color name="colorPrimaryDark">#FBF8F3</color>
+    <color name="colorAccent">#16A07A</color>
+
+    <!-- Adaptive launcher icon palette: Warm Washi + Persimmon paper-craft stamp -->
+    <color name="ic_launcher_bg_top">#FDFBF7</color>
+    <color name="ic_launcher_bg_mid">#FBF8F3</color>
+    <color name="ic_launcher_bg_bottom">#F3ECE0</color>
+    <color name="ic_launcher_dot">#88DFD5C6</color>
+    <color name="ic_launcher_shadow">#24231F1D</color>
+    <color name="ic_launcher_rim">#FFFFFF</color>
+    <color name="ic_launcher_stamp">#F05A37</color>
+    <color name="ic_launcher_stamp_fold_shadow">#C94222</color>
+    <color name="ic_launcher_stamp_peel">#FBD7CB</color>
+    <color name="ic_launcher_mark">#FFF9F2</color>
+    <color name="ic_launcher_blush">#FFD0C2</color>
+</resources>

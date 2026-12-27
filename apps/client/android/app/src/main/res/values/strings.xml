@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sticker Foundry</string>
+    <string name="title_activity_main">Sticker Foundry</string>
+    <string name="package_name">dev.stickerfoundry.app</string>
+    <string name="custom_url_scheme">sfpair</string>
+    <string name="send_feedback_chooser_title">Send Feedback</string>
+    <string name="export_zip_chooser_title">Share Sticker Pack ZIP</string>
+</resources>
