@@ -39,13 +39,19 @@ describe('Web secureStore, preferences, native wrappers, and WS 4453 resilience'
     expect(url).not.toContain('%0D');
     expect(url).not.toContain('%0A');
 
-    const res = await launchOfflineFeedbackEmail({
-      email: 'agent@example.com',
-      subject: 'Test',
-      body: 'Hello',
-    });
-    expect(res.ok).toBe(true);
-    expect(res.mode).toBe('mailto');
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      const res = await launchOfflineFeedbackEmail({
+        email: 'agent@example.com',
+        subject: 'Test',
+        body: 'Hello',
+      });
+      expect(res.ok).toBe(true);
+      expect(res.mode).toBe('mailto');
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      clickSpy.mockRestore();
+    }
   });
 
   it('extracts stable SHA-256 cache keys across rotating signed URLs', () => {

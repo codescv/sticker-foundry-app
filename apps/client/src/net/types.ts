@@ -1,4 +1,6 @@
-export type CaptionAnim = 'pop_stagger' | 'static' | 'bounce';
+import type { AllowlistedPatchPointer, CaptionAnim } from '@sticker-foundry/protocol';
+
+export type { AllowlistedPatchPointer, CaptionAnim };
 
 export interface FineTuneRecipe {
   extra_scale: number;
@@ -9,18 +11,6 @@ export interface FineTuneRecipe {
   caption_size_scale: number;
   caption_anim: CaptionAnim;
 }
-
-export const ALLOWLISTED_PATCH_POINTERS = [
-  '/layout/extra_scale',
-  '/layout/offset_480',
-  '/caption/enabled',
-  '/caption/text',
-  '/caption/y_480',
-  '/caption/size_scale',
-  '/caption/anim',
-] as const;
-
-export type AllowlistedPatchPointer = (typeof ALLOWLISTED_PATCH_POINTERS)[number];
 
 export interface Rfc6902PatchOp {
   op: 'replace' | 'add';
@@ -38,11 +28,12 @@ export interface ProjectSummary {
   id: string;
   name: string;
   slug?: string;
+  character_name?: string;
   theme?: string;
   style?: string;
   palette?: Array<{ name?: string; hex: string }>;
   settings?: {
-    autopilot?: 'gate_keyframes' | 'full';
+    autopilot?: 'manual' | 'gate_keyframes' | 'full';
     [key: string]: unknown;
   };
   slot_count?: number;
@@ -53,12 +44,15 @@ export interface ProjectSummary {
 export interface CharacterRef {
   id: string;
   project_id?: string;
-  kind: 'ref' | 'master' | 'master_alt' | string;
+  role?: 'master' | 'master_alt' | 'style_ref' | 'sidekick' | 'avatar' | string;
+  kind?: 'ref' | 'master' | 'master_alt' | string;
   label?: string;
+  note?: string;
   tag?: string;
   style?: string;
-  locked?: boolean;
+  locked?: boolean | number;
   is_master?: boolean;
+  epoch?: number;
   parent_ref_id?: string | null;
   url?: string;
   thumb_url?: string;
@@ -68,39 +62,71 @@ export interface CharacterRef {
 }
 
 export interface MasterStudioState {
-  project_id: string;
+  project_id?: string;
+  brief?: {
+    prompt?: string;
+    style?: string;
+    palette?: string;
+    key_color?: string;
+  };
   style?: string;
   prompt?: string;
   palette?: Array<{ name?: string; hex: string }>;
+  locked_master_id?: string | null;
   locked_ref_id?: string | null;
   refs: CharacterRef[];
-  active_run?: {
+  candidates?: CharacterRef[];
+  runs?: Array<{
     id: string;
     state: string;
     progress?: number;
-  } | null;
+  }>;
+}
+
+export interface QaIssue {
+  code: string;
+  severity?: string;
+  message?: string;
 }
 
 export interface SlotCandidate {
   id: string;
   slot_id?: string;
   seq: number;
-  state: 'queued' | 'running' | 'awaiting_pick' | 'ready' | 'failed' | 'rejected' | string;
+  status?: 'ready' | 'building' | 'awaiting_pick' | 'failed' | 'rejected' | string;
+  state?: string;
   label?: string;
   is_champion?: boolean;
+  qa_verdict?: 'pass' | 'warn' | 'fail' | string;
+  effective_qa_verdict?: 'pass' | 'warn' | 'fail' | string;
   qa_status?: 'pass' | 'warn' | 'fail' | 'pending' | string;
+  qa?: {
+    verdict?: 'pass' | 'warn' | 'fail' | string;
+    issues?: QaIssue[];
+  };
   qa_issues?: string[];
-  qa_defects?: string[];
   bytes_240?: number;
   fps?: number;
   frame_count?: number;
+  thumb_url?: string;
   thumb240_url?: string;
   gif240_url?: string;
   gif480_url?: string;
   nocap_url?: string;
   atlas480_url?: string;
+  gate?: {
+    role?: string;
+    options?: Array<{
+      asset_id: string;
+      sha256?: string;
+      url: string;
+      score?: number;
+      gate_ok?: boolean;
+    }>;
+  } | null;
   keyframes?: Array<{
     index: number;
+    asset_id?: string;
     url: string;
     score?: number;
     recommended?: boolean;
@@ -124,18 +150,27 @@ export interface SlotCandidate {
 export interface StickerSlot {
   id: string;
   project_id?: string;
-  ord: number;
+  ordinal?: number;
+  ord?: number;
+  canon_key?: string;
   caption: string;
+  meaning_word?: string;
   action?: string;
   prompt?: string;
   mood?: string;
+  concept?: { motion?: string; mood?: string };
   selected?: boolean;
-  state?: 'idle' | 'queued' | 'running' | 'awaiting_pick' | 'ready' | 'failed' | string;
+  status?: 'draft' | 'queued' | 'running' | 'awaiting_pick' | 'ready' | 'failed' | string;
+  state?: string;
   progress?: number;
   stage?: 'keyframe' | 'video' | 'matte' | 'assemble' | 'qa' | string;
+  champion_id?: string | null;
   champion_candidate_id?: string | null;
   champion?: SlotCandidate | null;
   latest_candidate?: SlotCandidate | null;
+  awaiting_picks?: SlotCandidate[];
+  awaiting_pick_candidate_id?: string | null;
+  candidate_count?: number;
   candidates?: SlotCandidate[];
   has_unread_challenger?: boolean;
   thumb240_url?: string;
@@ -149,10 +184,11 @@ export interface StickerSlot {
 export interface BatchSummary {
   id: string;
   project_id?: string;
-  state: 'queued' | 'running' | 'awaiting_pick' | 'completed' | 'cancelled' | 'failed' | string;
-  total: number;
-  done: number;
+  state: 'queued' | 'running' | 'awaiting_pick' | 'done' | 'completed' | 'cancelled' | 'failed' | string;
+  total?: number;
+  done?: number;
   awaiting_pick?: number;
+  job_counts?: Record<string, number>;
   stage?: 'keyframe' | 'video' | 'matte' | 'qa' | string;
   created_at?: number | string;
 }
@@ -180,48 +216,55 @@ export interface AgentEmailThread {
   id: string;
   project_id: string;
   scope: 'slot' | 'master';
-  slot_id?: string;
+  slot_id?: string | null;
   slot_ord?: number;
   slot_caption?: string;
-  base_candidate_id?: string;
+  base_candidate_id?: string | null;
   base_seq?: number;
-  target_ref_id?: string;
+  target_ref_id?: string | null;
   subject: string;
   summary?: string;
   sent_at: number | string;
   status: 'pending' | 'replied' | string;
-  new_candidate_id?: string;
-  new_seq?: number;
-  new_label?: string;
-  preview_url?: string;
+  new_candidate_id?: string | null;
+  new_seq?: number | null;
+  new_label?: string | null;
+  preview_url?: string | null;
 }
 
 export interface AlbumSummary {
   id: string;
   project_id: string;
-  name: string;
+  title?: string;
+  name?: string;
+  subtitle?: string;
+  description?: string;
   slug?: string;
   slot_ids?: string[];
   item_count?: number;
+  art?: AlbumArtItem[];
   updated_at?: number | string;
 }
 
 export interface AlbumValidation {
   album_id: string;
   ready: boolean;
-  gifs_ok: boolean;
+  checks?: Array<{ id: string; ok: boolean; label: string }>;
+  gifs_ok?: boolean;
   gifs_passed?: number;
   gifs_total?: number;
   max_gif_kb?: number;
-  art_ok: boolean;
+  art_ok?: boolean;
   art_ready?: number;
   art_total?: number;
-  meta_ok: boolean;
+  meta_ok?: boolean;
+  errors?: string[];
+  warnings?: string[];
   issues?: string[];
 }
 
 export interface AlbumArtItem {
-  role: 'banner' | 'cover' | 'icon' | 'tip' | 'thanks' | 'avatar' | string;
+  role: 'banner' | 'cover' | 'icon' | 'reward_guide' | 'reward_thanks' | 'tip' | 'thanks' | 'avatar' | string;
   label?: string;
   width: number;
   height: number;
@@ -231,7 +274,9 @@ export interface AlbumArtItem {
 
 export interface ExportRecord {
   id: string;
-  album_id: string;
+  export_id?: string;
+  album_id?: string;
+  album_ids?: string[];
   state: 'queued' | 'running' | 'ready' | 'failed' | string;
   filename?: string;
   bytes?: number;

@@ -81,7 +81,8 @@ export async function uploadReferencePhotoToProject(options: {
 
   const ref = await options.api.addProjectRef(options.projectId, {
     asset_id: asset.id,
-    kind: 'ref',
+    sha256: asset.sha256,
+    role: 'style_ref',
     label: options.label || options.file.name.slice(0, 32),
   });
 

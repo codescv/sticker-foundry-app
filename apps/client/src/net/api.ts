@@ -213,7 +213,7 @@ export class StudioApiClient {
 
   async addProjectRef(
     pid: string,
-    payload: { asset_id: string; kind?: string; label?: string },
+    payload: { asset_id: string; sha256?: string; role?: string; label?: string },
   ): Promise<CharacterRef> {
     const { data } = await this.call<CharacterRef | { ref: CharacterRef }>({
       method: 'POST',
@@ -244,10 +244,25 @@ export class StudioApiClient {
   async ideateSlots(
     pid: string,
     payload: { theme: string; count: 16 | 24 },
-  ): Promise<{ job_id?: string; proposals?: Array<{ caption: string; action: string; mood?: string }> }> {
+  ): Promise<{
+    job_id?: string;
+    proposals?: Array<{
+      canon_key?: string;
+      caption: string;
+      meaning_word?: string;
+      action?: string;
+      concept?: { motion?: string; mood?: string };
+    }>;
+  }> {
     const { data } = await this.call<{
       job_id?: string;
-      proposals?: Array<{ caption: string; action: string; mood?: string }>;
+      proposals?: Array<{
+        canon_key?: string;
+        caption: string;
+        meaning_word?: string;
+        action?: string;
+        concept?: { motion?: string; mood?: string };
+      }>;
     }>({
       method: 'POST',
       path: `/api/projects/${encodeURIComponent(pid)}/ideate`,
@@ -259,7 +274,7 @@ export class StudioApiClient {
 
   async createSlot(
     pid: string,
-    payload: { caption: string; action?: string; mood?: string },
+    payload: { caption: string; concept?: { motion?: string; mood?: string } },
   ): Promise<StickerSlot> {
     const { data } = await this.call<StickerSlot | { slot: StickerSlot }>({
       method: 'POST',
@@ -271,7 +286,12 @@ export class StudioApiClient {
 
   async bulkCreateSlots(
     pid: string,
-    slots: Array<{ caption: string; action?: string; mood?: string }>,
+    slots: Array<{
+      canon_key?: string;
+      caption: string;
+      meaning_word?: string;
+      concept?: { motion?: string; mood?: string };
+    }>,
   ): Promise<StickerSlot[]> {
     const { data } = await this.call<StickerSlot[] | { slots: StickerSlot[] }>({
       method: 'POST',
@@ -281,7 +301,10 @@ export class StudioApiClient {
     return Array.isArray(data) ? data : (data?.slots ?? []);
   }
 
-  async patchSlot(sid: string, patch: Partial<StickerSlot>): Promise<StickerSlot> {
+  async patchSlot(
+    sid: string,
+    patch: { caption?: string; concept?: { motion?: string; mood?: string } },
+  ): Promise<StickerSlot> {
     const { data } = await this.call<StickerSlot | { slot: StickerSlot }>({
       method: 'PATCH',
       path: `/api/slots/${encodeURIComponent(sid)}`,
@@ -320,7 +343,7 @@ export class StudioApiClient {
     const { data } = await this.call<BatchSummary[] | { batches: BatchSummary[] }>({
       method: 'GET',
       path: '/api/batches',
-      query: { project_id: pid },
+      query: { pid },
     });
     return Array.isArray(data) ? data : (data?.batches ?? []);
   }
@@ -342,11 +365,11 @@ export class StudioApiClient {
     return data;
   }
 
-  async selectKeyframe(candidateId: string, index: number): Promise<unknown> {
+  async selectKeyframe(candidateId: string, payload: { index?: number; asset_id?: string }): Promise<unknown> {
     const { data } = await this.call({
       method: 'POST',
       path: `/api/candidates/${encodeURIComponent(candidateId)}/keyframes/select`,
-      body: { index },
+      body: payload,
     });
     return data;
   }
@@ -434,9 +457,9 @@ export class StudioApiClient {
 
   async submitPkVote(
     sid: string,
-    payload: { winner_id: string; loser_id?: string },
-  ): Promise<{ pk_id?: string; id?: string }> {
-    const { data } = await this.call<{ pk_id?: string; id?: string }>({
+    payload: { contenders: string[]; verdict: 'win' | 'tie' | 'all_bad'; winner_id?: string; promote?: boolean },
+  ): Promise<{ match_id?: string; pk_id?: string; id?: string }> {
+    const { data } = await this.call<{ match_id?: string; pk_id?: string; id?: string }>({
       method: 'POST',
       path: `/api/slots/${encodeURIComponent(sid)}/pk`,
       body: payload,
@@ -491,7 +514,7 @@ export class StudioApiClient {
     mode: string;
     recipient: string;
     subject: string;
-    attachment_name?: string;
+    attachment_name?: string | null;
   }> {
     const { data } = await this.call<{
       thread_id: string;
@@ -499,7 +522,7 @@ export class StudioApiClient {
       mode: string;
       recipient: string;
       subject: string;
-      attachment_name?: string;
+      attachment_name?: string | null;
     }>({
       method: 'POST',
       path: '/api/bridge/agent-email',
@@ -570,12 +593,12 @@ export class StudioApiClient {
     return Array.isArray(data) ? data : (data?.exports ?? []);
   }
 
-  async createExport(albumId: string): Promise<ExportRecord> {
+  async createExport(projectId: string, albumId: string): Promise<ExportRecord> {
     const { data } = await this.call<ExportRecord | { export: ExportRecord }>({
       method: 'POST',
       path: '/api/exports',
       headers: { 'idempotency-key': newIdempotencyKey() },
-      body: { album_id: albumId },
+      body: { project_id: projectId, album_ids: [albumId], kind: 'wechat_album' },
     });
     return 'export' in data && data.export ? data.export : (data as ExportRecord);
   }

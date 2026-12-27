@@ -33,16 +33,25 @@ export function CharacterDesignScreen() {
 
   const activeProject = projects.find((p) => p.id === activeProjectId);
   const refs = masterStudio?.refs ?? [];
-  const uploadedRefs = refs.filter((r) => r.kind === 'ref');
-  const candidates = refs.filter((r) => r.kind !== 'ref');
+  const candidates =
+    masterStudio?.candidates && masterStudio.candidates.length > 0
+      ? masterStudio.candidates
+      : refs.filter((r) => r.role === 'master' || r.role === 'master_alt' || (r.kind && r.kind !== 'ref'));
+  const uploadedRefs =
+    masterStudio?.candidates && masterStudio.candidates.length > 0
+      ? refs
+      : refs.filter((r) => r.role === 'style_ref' || r.kind === 'ref');
 
+  const lockedMasterId = masterStudio?.locked_master_id ?? masterStudio?.locked_ref_id;
   const lockedMaster =
-    candidates.find((r) => r.id === masterStudio?.locked_ref_id || r.locked || r.is_master) ??
+    candidates.find((r) => r.id === lockedMasterId || Boolean(r.locked) || r.is_master) ??
     candidates[0] ??
     null;
 
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
-  const [selectedStyle, setSelectedStyle] = useState<string>(masterStudio?.style || 'flat_outline');
+  const [selectedStyle, setSelectedStyle] = useState<string>(
+    masterStudio?.brief?.style || masterStudio?.style || 'flat_outline',
+  );
   const [generating, setGenerating] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [locking, setLocking] = useState(false);
@@ -52,8 +61,8 @@ export function CharacterDesignScreen() {
   const altCandidates = candidates.filter((c) => c.id !== heroCandidate?.id);
   const isHeroLocked = Boolean(
     heroCandidate &&
-      (heroCandidate.id === masterStudio?.locked_ref_id ||
-        heroCandidate.locked ||
+      (heroCandidate.id === lockedMasterId ||
+        Boolean(heroCandidate.locked) ||
         heroCandidate.is_master),
   );
 
@@ -93,7 +102,7 @@ export function CharacterDesignScreen() {
     setSelectedStyle(styleId);
     if (!activeProjectId) return;
     try {
-      await getRuntime().api.updateMasterStudio(activeProjectId, { style: styleId });
+      await getRuntime().api.updateMasterStudio(activeProjectId, { brief: { style: styleId } });
     } catch {
       // Keep local selection even if update fails.
     }
@@ -257,7 +266,7 @@ export function CharacterDesignScreen() {
                 <Icon name="lock" size={12} strokeWidth={2.4} />
                 <span>{isHeroLocked ? t('s1MasterLocked') : t('s1MasterUnlocked')}</span>
               </span>
-              <span className="ver-badge num-font">v{heroCandidate.version ?? 1}</span>
+              <span className="ver-badge num-font">v{heroCandidate.epoch ?? heroCandidate.version ?? 1}</span>
               <CachedStickerImg
                 src={heroCandidate.url || heroCandidate.thumb_url}
                 alt={heroCandidate.label || 'Master'}

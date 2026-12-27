@@ -83,6 +83,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
   const resolvedCandidateId =
     initialCandidateId ||
     candidate?.id ||
+    slot?.champion_id ||
     slot?.champion_candidate_id ||
     slot?.champion?.id ||
     slot?.latest_candidate?.id;
@@ -521,7 +522,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
             <Icon name="chevron-left" size={16} />
           </button>
           <span className="sub-nav-title">
-            #{String(slot?.ord ?? 1).padStart(2, '0')} {slot?.caption || t('s4Title')}
+            #{String(slot?.ordinal ?? slot?.ord ?? 1).padStart(2, '0')} {slot?.caption || t('s4Title')}
           </span>
           <span className="soft-pill num-font">
             v{candidate?.seq ?? 1} / v{nextSeq}

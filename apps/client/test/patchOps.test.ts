@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ALLOWLISTED_PATCH_POINTERS,
   buildCanvasPatchOps,
   buildForkPayload,
   DEFAULT_RECIPE,
   normalizeRecipe,
 } from '../src/net/patchOps';
-import { ALLOWLISTED_PATCH_POINTERS } from '../src/net/types';
 
 describe('Canvas 2D WYSIWYG RFC 6902 patch builder (§2.4)', () => {
   it('emits zero ops when draft matches base recipe', () => {

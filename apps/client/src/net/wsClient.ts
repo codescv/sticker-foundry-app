@@ -1,13 +1,7 @@
+import { PROTOCOL_VERSION, WS_CLOSE } from '@sticker-foundry/protocol';
 import type { SseEventMessage } from './types';
 
-export const PROTOCOL_VERSION = 1;
-
-export const WS_CLOSE = {
-  ROTATE: 4000,
-  UNAUTHORIZED: 4401,
-  REVOKED: 4410,
-  ENGINE_OFFLINE: 4453,
-} as const;
+export { PROTOCOL_VERSION, WS_CLOSE };
 
 export type ConnectionState =
   | 'disconnected'
@@ -241,7 +235,6 @@ export class RelayWsClient {
 
     socket.onopen = () => {
       if (this.ws !== socket) return;
-      // First frame auth.hello (NEVER send device_token in query params).
       this.sendEnvelope('auth.hello', {
         device_token: this.deviceToken,
         ...(this.lastEventSeq > 0 ? { last_event_seq: this.lastEventSeq } : {}),
@@ -281,14 +274,12 @@ export class RelayWsClient {
         return;
       }
 
-      // Only 4401 (expired/invalid) or 4410 (revoked) invalidates the paired token.
       if (ev.code === WS_CLOSE.UNAUTHORIZED || ev.code === WS_CLOSE.REVOKED) {
         this.callbacks.onStateChange('revoked');
         this.callbacks.onTokenRevoked(ev.code === WS_CLOSE.REVOKED ? 'revoked' : 'expired');
         return;
       }
 
-      // Seamless rotation (4000) reconnects immediately without backoff.
       if (ev.code === WS_CLOSE.ROTATE) {
         this.reconnectAttempts = 0;
         this.openSocket();

@@ -8,12 +8,17 @@ import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
 import { useT, useUiStore } from '../store/uiStore';
 
-const ART_ROLE_DEFAULTS: Array<{ role: string; labelKey: 's6ArtBanner' | 's6ArtCover' | 's6ArtIcon' | 's6ArtTip' | 's6ArtThanks' | 's6ArtAvatar'; dim: string }> = [
+const ART_ROLE_DEFAULTS: Array<{
+  role: string;
+  aliases?: string[];
+  labelKey: 's6ArtBanner' | 's6ArtCover' | 's6ArtIcon' | 's6ArtTip' | 's6ArtThanks' | 's6ArtAvatar';
+  dim: string;
+}> = [
   { role: 'banner', labelKey: 's6ArtBanner', dim: '750x400' },
   { role: 'cover', labelKey: 's6ArtCover', dim: '240x240' },
   { role: 'icon', labelKey: 's6ArtIcon', dim: '50x50' },
-  { role: 'tip', labelKey: 's6ArtTip', dim: '750x560' },
-  { role: 'thanks', labelKey: 's6ArtThanks', dim: '750x750' },
+  { role: 'reward_guide', aliases: ['tip'], labelKey: 's6ArtTip', dim: '750x560' },
+  { role: 'reward_thanks', aliases: ['thanks'], labelKey: 's6ArtThanks', dim: '750x750' },
   { role: 'avatar', labelKey: 's6ArtAvatar', dim: '200x200' },
 ];
 
@@ -35,33 +40,43 @@ export function ExportZipScreen() {
 
   const activeAlbum = albums.find((a) => a.id === activeAlbumId) ?? albums[0] ?? null;
   const latestExport =
-    exportsList.find((e) => e.album_id === activeAlbum?.id && e.state === 'ready') ??
+    exportsList.find(
+      (e) =>
+        e.state === 'ready' &&
+        (e.album_id === activeAlbum?.id || e.album_ids?.includes(activeAlbum?.id || '')),
+    ) ??
     exportsList.find((e) => e.state === 'ready') ??
     exportsList[0] ??
     null;
 
-  const checkRows = [
-    {
-      ok: albumValidation?.gifs_ok ?? true,
-      label: t('s6CheckGifs'),
-      note:
-        typeof albumValidation?.max_gif_kb === 'number'
-          ? `${albumValidation.max_gif_kb}KB`
-          : albumValidation?.gifs_passed !== undefined
-            ? `${albumValidation.gifs_passed}/${albumValidation.gifs_total ?? 16}`
-            : 'OK',
-    },
-    {
-      ok: albumValidation?.art_ok ?? true,
-      label: t('s6CheckArt'),
-      note: `${albumValidation?.art_ready ?? albumArt.length}/6`,
-    },
-    {
-      ok: albumValidation?.meta_ok ?? true,
-      label: t('s6CheckMeta'),
-      note: 'OK',
-    },
-  ];
+  const checkRows = albumValidation?.checks?.length
+    ? albumValidation.checks.map((c) => ({
+        ok: Boolean(c.ok),
+        label: c.label,
+        note: c.ok ? 'OK' : 'CHECK',
+      }))
+    : [
+        {
+          ok: albumValidation?.gifs_ok ?? true,
+          label: t('s6CheckGifs'),
+          note:
+            typeof albumValidation?.max_gif_kb === 'number'
+              ? `${albumValidation.max_gif_kb}KB`
+              : albumValidation?.gifs_passed !== undefined
+                ? `${albumValidation.gifs_passed}/${albumValidation.gifs_total ?? 16}`
+                : 'OK',
+        },
+        {
+          ok: albumValidation?.art_ok ?? true,
+          label: t('s6CheckArt'),
+          note: `${albumValidation?.art_ready ?? albumArt.length}/6`,
+        },
+        {
+          ok: albumValidation?.meta_ok ?? true,
+          label: t('s6CheckMeta'),
+          note: 'OK',
+        },
+      ];
 
   const passCount = checkRows.filter((r) => r.ok).length;
 
@@ -69,6 +84,15 @@ export function ExportZipScreen() {
   for (const item of albumArt) {
     artByRole.set(item.role, item);
   }
+  const resolveArt = (role: string, aliases?: string[]): AlbumArtItem | undefined => {
+    const direct = artByRole.get(role);
+    if (direct) return direct;
+    for (const a of aliases ?? []) {
+      const hit = artByRole.get(a);
+      if (hit) return hit;
+    }
+    return undefined;
+  };
 
   const handleAutoSplit = async () => {
     if (!activeProjectId) return;
@@ -102,10 +126,13 @@ export function ExportZipScreen() {
       const api = getRuntime().api;
       let targetExportId = latestExport?.state === 'ready' ? latestExport.id : undefined;
 
+      if (!targetExportId && activeProjectId) {
+        const created = await api.createExport(activeProjectId, activeAlbum.id);
+        targetExportId = created.export_id || created.id;
+        await refreshProjectData(activeProjectId);
+      }
       if (!targetExportId) {
-        const created = await api.createExport(activeAlbum.id);
-        targetExportId = created.id;
-        await refreshProjectData(activeProjectId ?? undefined);
+        throw new Error('No ready export available');
       }
 
       const signed = await api.getSignedExportDownload(targetExportId);
@@ -194,7 +221,7 @@ export function ExportZipScreen() {
             >
               {albums.map((alb) => (
                 <option key={alb.id} value={alb.id}>
-                  {alb.name}
+                  {alb.title || alb.name || alb.id}
                 </option>
               ))}
             </select>
@@ -262,7 +289,7 @@ export function ExportZipScreen() {
 
         <div className="art-row-1">
           {ART_ROLE_DEFAULTS.slice(0, 3).map((meta) => {
-            const art = artByRole.get(meta.role);
+            const art = resolveArt(meta.role, meta.aliases);
             return (
               <button
                 key={meta.role}
@@ -292,7 +319,7 @@ export function ExportZipScreen() {
 
         <div className="art-row-2">
           {ART_ROLE_DEFAULTS.slice(3, 6).map((meta) => {
-            const art = artByRole.get(meta.role);
+            const art = resolveArt(meta.role, meta.aliases);
             return (
               <button
                 key={meta.role}

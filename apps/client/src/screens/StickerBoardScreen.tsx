@@ -10,11 +10,26 @@ import { useT, useUiStore } from '../store/uiStore';
 type BoardFilter = 'all' | 'pass' | 'warn' | 'gen';
 
 function slotStatus(slot: StickerSlot): 'pass' | 'warn' | 'awaiting_pick' | 'gen' {
-  const st = slot.state || slot.champion?.state || slot.latest_candidate?.state;
-  if (st === 'awaiting_pick') return 'awaiting_pick';
-  if (st === 'queued' || st === 'running') return 'gen';
-  const qa = slot.qa_status || slot.champion?.qa_status || slot.latest_candidate?.qa_status;
-  if (qa === 'warn' || qa === 'fail' || (slot.qa_issues && slot.qa_issues.length > 0)) return 'warn';
+  const st =
+    slot.status ||
+    slot.state ||
+    slot.champion?.status ||
+    slot.champion?.state ||
+    slot.latest_candidate?.status ||
+    slot.latest_candidate?.state;
+  if (st === 'awaiting_pick' || slot.awaiting_pick_candidate_id || (slot.awaiting_picks && slot.awaiting_picks.length > 0)) {
+    return 'awaiting_pick';
+  }
+  if (st === 'queued' || st === 'running' || st === 'building') return 'gen';
+  const qa =
+    slot.qa_status ||
+    slot.champion?.effective_qa_verdict ||
+    slot.champion?.qa_verdict ||
+    slot.champion?.qa_status ||
+    slot.latest_candidate?.effective_qa_verdict;
+  const issueCount =
+    (slot.qa_issues?.length ?? 0) + (slot.champion?.qa?.issues?.length ?? 0);
+  if (qa === 'warn' || qa === 'fail' || issueCount > 0) return 'warn';
   return 'pass';
 }
 
@@ -65,11 +80,21 @@ export function StickerBoardScreen() {
   }, [slots, filter]);
 
   const repliedThreads = threads.filter((th) => th.status === 'replied');
-  const pct = latestBatch && latestBatch.total > 0
-    ? Math.min(100, Math.round((latestBatch.done / latestBatch.total) * 100))
-    : slots.length > 0
-      ? Math.round((counts.pass / slots.length) * 100)
-      : 0;
+  const jobCountsTotal = latestBatch?.job_counts
+    ? Object.values(latestBatch.job_counts).reduce((a, b) => a + b, 0)
+    : 0;
+  const batchTotal = latestBatch
+    ? latestBatch.total ?? (jobCountsTotal > 0 ? jobCountsTotal : slots.length)
+    : slots.length;
+  const batchDone = latestBatch
+    ? latestBatch.done ??
+      (latestBatch.job_counts && jobCountsTotal > 0
+        ? (latestBatch.job_counts.succeeded ?? 0)
+        : counts.pass)
+    : counts.pass;
+  const batchCompleted = latestBatch?.state === 'completed' || latestBatch?.state === 'done';
+  const pct =
+    batchTotal > 0 ? Math.min(100, Math.round((Math.min(batchDone, batchTotal) / batchTotal) * 100)) : 0;
 
   const stageOrder = ['keyframe', 'video', 'matte', 'qa'] as const;
   const activeStageIdx = latestBatch?.stage
@@ -143,17 +168,17 @@ export function StickerBoardScreen() {
                   width: 8,
                   height: 8,
                   borderRadius: '50%',
-                  background: latestBatch.state === 'completed' ? 'var(--mint)' : 'var(--persimmon)',
+                  background: batchCompleted ? 'var(--mint)' : 'var(--persimmon)',
                   boxShadow:
-                    latestBatch.state === 'completed'
+                    batchCompleted
                       ? '0 0 0 3px rgba(22, 160, 122, 0.18)'
                       : '0 0 0 3px rgba(240, 90, 55, 0.2)',
                 }}
               />
               <span>
-                {latestBatch.state === 'completed'
-                  ? t('s3BannerIdle', { done: latestBatch.done, total: latestBatch.total })
-                  : t('s3BannerRunning', { done: latestBatch.done, total: latestBatch.total })}
+                {batchCompleted
+                  ? t('s3BannerIdle', { done: batchDone, total: batchTotal })
+                  : t('s3BannerRunning', { done: batchDone, total: batchTotal })}
               </span>
             </div>
             <span className="safe-pill">
@@ -174,7 +199,7 @@ export function StickerBoardScreen() {
               { id: 'qa', label: t('s3StageQa') },
             ].map((st, idx) => {
               const cls =
-                latestBatch.state === 'completed' || idx < activeStageIdx
+                batchCompleted || idx < activeStageIdx
                   ? 'done'
                   : idx === activeStageIdx
                     ? 'active'
@@ -192,7 +217,7 @@ export function StickerBoardScreen() {
       )}
 
       {/* Keyframe Gate CTA Banner */}
-      {(counts.awaitingPick > 0 || (latestBatch?.awaiting_pick ?? 0) > 0) && latestBatch && (
+      {(counts.awaitingPick > 0 || (latestBatch?.awaiting_pick ?? 0) > 0 || (latestBatch?.job_counts?.gated ?? 0) > 0) && latestBatch && (
         <section
           className="card"
           style={{
@@ -209,7 +234,7 @@ export function StickerBoardScreen() {
         >
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--amber-deep)' }}>
             {t('s3AcceptTopTitle', {
-              count: Math.max(counts.awaitingPick, latestBatch.awaiting_pick ?? 0),
+              count: Math.max(counts.awaitingPick, latestBatch.awaiting_pick ?? 0, latestBatch.job_counts?.gated ?? 0),
             })}
           </div>
           <button
@@ -276,12 +301,15 @@ export function StickerBoardScreen() {
         <div className="s3-grid">
           {filteredSlots.map((slot, idx) => {
             const st = slotStatus(slot);
-            const champion = slot.champion ?? slot.latest_candidate;
+            const champion = slot.champion ?? slot.latest_candidate ?? slot.awaiting_picks?.[0];
+            const championId = slot.champion_id || slot.champion_candidate_id || champion?.id;
+            const awaitingCandId = slot.awaiting_pick_candidate_id || slot.awaiting_picks?.[0]?.id || champion?.id;
             const thumbUrl =
               slot.gif240_url ||
               slot.thumb240_url ||
               champion?.gif240_url ||
               champion?.thumb240_url ||
+              champion?.thumb_url ||
               champion?.gif480_url ||
               slot.gif480_url ||
               slot.nocap_url;
@@ -289,8 +317,11 @@ export function StickerBoardScreen() {
             const hasChallenger = Boolean(
               repliedThread?.new_candidate_id ||
                 slot.has_unread_challenger ||
+                (slot.candidate_count ?? 0) > 1 ||
                 (slot.candidates && slot.candidates.length > 1),
             );
+            const firstQaIssue =
+              slot.qa_issues?.[0] || slot.champion?.qa?.issues?.[0]?.code;
             const progress = Math.max(0, Math.min(100, Math.round((slot.progress ?? 0.65) * (slot.progress && slot.progress <= 1 ? 100 : 1))));
 
             return (
@@ -304,17 +335,17 @@ export function StickerBoardScreen() {
                   className={`stk-mat ${st === 'gen' ? 'gen-mat' : 'dot-mat'}`}
                   onClick={() => {
                     void hapticTap();
-                    if (st === 'awaiting_pick' && (slot.latest_candidate?.id || champion?.id)) {
+                    if (st === 'awaiting_pick' && awaitingCandId) {
                       pushSubScreen({
                         type: 'keyframe-pick',
                         slotId: slot.id,
-                        candidateId: (slot.latest_candidate?.id || champion?.id)!,
+                        candidateId: awaitingCandId,
                       });
                     } else {
                       pushSubScreen({
                         type: 'fine-tune',
                         slotId: slot.id,
-                        candidateId: champion?.id || slot.champion_candidate_id || undefined,
+                        candidateId: championId || undefined,
                       });
                     }
                   }}
@@ -323,7 +354,7 @@ export function StickerBoardScreen() {
                     className="num-font"
                     style={{ position: 'absolute', top: 6, left: 7, fontSize: 10, color: 'var(--taupe)' }}
                   >
-                    #{String(slot.ord ?? idx + 1).padStart(2, '0')}
+                    #{String(slot.ordinal ?? slot.ord ?? idx + 1).padStart(2, '0')}
                   </span>
 
                   {st === 'pass' && (
@@ -335,7 +366,7 @@ export function StickerBoardScreen() {
                   {st === 'warn' && (
                     <span className="qa-pill warn">
                       <Icon name="alert" size={9} strokeWidth={2.6} />
-                      <span>{slot.qa_issues?.[0] || t('s3QaWarn')}</span>
+                      <span>{firstQaIssue || t('s3QaWarn')}</span>
                     </span>
                   )}
                   {st === 'awaiting_pick' && (
@@ -397,18 +428,18 @@ export function StickerBoardScreen() {
                     </span>
                   </div>
 
-                  <div style={{ marginTop: 6, display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                    {st === 'awaiting_pick' && (slot.latest_candidate?.id || champion?.id) ? (
+                  <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'nowrap' }}>
+                    {st === 'awaiting_pick' && awaitingCandId ? (
                       <button
                         type="button"
                         className="soft-pill"
-                        style={{ flex: 1, justifyContent: 'center', background: 'var(--amber-soft)', color: 'var(--amber-deep)' }}
+                        style={{ flex: 1, justifyContent: 'center', padding: '4px 7px', fontSize: 10.5, background: 'var(--amber-soft)', color: 'var(--amber-deep)' }}
                         data-testid={`pick-frame-btn-${slot.id}`}
                         onClick={() =>
                           pushSubScreen({
                             type: 'keyframe-pick',
                             slotId: slot.id,
-                            candidateId: (slot.latest_candidate?.id || champion?.id)!,
+                            candidateId: awaitingCandId,
                           })
                         }
                       >
@@ -418,18 +449,18 @@ export function StickerBoardScreen() {
                       <button
                         type="button"
                         className="soft-pill white"
-                        style={{ flex: 1, justifyContent: 'center' }}
+                        style={{ flex: 1, justifyContent: 'center', padding: '4px 6px', fontSize: 10.5, minWidth: 0 }}
                         data-testid={`finetune-btn-${slot.id}`}
                         onClick={() =>
                           pushSubScreen({
                             type: 'fine-tune',
                             slotId: slot.id,
-                            candidateId: champion?.id || slot.champion_candidate_id || undefined,
+                            candidateId: championId || undefined,
                           })
                         }
                       >
-                        <Icon name="sliders" size={11} color="var(--persimmon)" />
-                        <span>{t('s3ActionFineTune')}</span>
+                        <Icon name="sliders" size={10} color="var(--persimmon)" />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('s3ActionFineTune')}</span>
                       </button>
                     )}
 
@@ -437,13 +468,14 @@ export function StickerBoardScreen() {
                       <button
                         type="button"
                         className="safe-pill"
+                        style={{ padding: '4px 6px', fontSize: 10, flexShrink: 0 }}
                         data-testid={`pk-btn-${slot.id}`}
                         onClick={() =>
                           pushSubScreen({
                             type: 'version-pk',
                             slotId: slot.id,
-                            leftId: repliedThread?.base_candidate_id || champion?.id,
-                            rightId: repliedThread?.new_candidate_id,
+                            leftId: repliedThread?.base_candidate_id || championId || undefined,
+                            rightId: repliedThread?.new_candidate_id || undefined,
                           })
                         }
                       >
@@ -454,6 +486,7 @@ export function StickerBoardScreen() {
                     <button
                       type="button"
                       className="soft-pill white"
+                      style={{ padding: '4px 6px', flexShrink: 0 }}
                       aria-label={t('s3ActionEmail')}
                       data-testid={`email-btn-${slot.id}`}
                       onClick={() =>
@@ -461,7 +494,7 @@ export function StickerBoardScreen() {
                           type: 'agent-email',
                           scope: 'slot',
                           slotId: slot.id,
-                          candidateId: champion?.id || slot.champion_candidate_id || undefined,
+                          candidateId: championId || undefined,
                         })
                       }
                     >

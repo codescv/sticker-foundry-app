@@ -1,3 +1,4 @@
+import { DEFECT_CHIPS, REFINE_CHIPS, type IntentTag } from '@sticker-foundry/protocol';
 import { useMemo, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
@@ -18,11 +19,13 @@ interface AgentEmailScreenProps {
   targetRefId?: string;
 }
 
-const INTENT_CHIPS = [
-  { id: 'redraw_pose', labelKey: 's5IntentRedraw' as const },
-  { id: 'tweak_expression', labelKey: 's5IntentExpression' as const },
-  { id: 'clean_matte', labelKey: 's5IntentMatte' as const },
-  { id: 'swap_prop', labelKey: 's5IntentProp' as const },
+const ALLOWED_CHIPS = new Set<string>([...DEFECT_CHIPS, ...REFINE_CHIPS]);
+
+const INTENT_CHIPS: Array<{ id: IntentTag; labelKey: 's5IntentRedraw' | 's5IntentExpression' | 's5IntentMatte' | 's5IntentProp' }> = [
+  { id: 'redraw_keyframe', labelKey: 's5IntentRedraw' },
+  { id: 'refine_expression', labelKey: 's5IntentExpression' },
+  { id: 'clean_edge', labelKey: 's5IntentMatte' },
+  { id: 'simplify_details', labelKey: 's5IntentProp' },
 ];
 
 export function AgentEmailScreen({
@@ -50,21 +53,22 @@ export function AgentEmailScreen({
 
   const activeProject = projects.find((p) => p.id === activeProjectId);
   const slot = slots.find((s) => s.id === slotId);
+  const masterCandidates = masterStudio?.candidates ?? masterStudio?.refs ?? [];
   const targetRef =
-    masterStudio?.refs.find((r) => r.id === targetRefId) ??
-    masterStudio?.refs.find((r) => r.locked || r.is_master) ??
-    masterStudio?.refs[0];
+    masterCandidates.find((r) => r.id === targetRefId) ??
+    masterCandidates.find((r) => r.id === masterStudio?.locked_master_id || Boolean(r.locked) || r.is_master) ??
+    masterCandidates[0];
 
   const defaultSubject = useMemo(() => {
     const pName = activeProject?.name || 'Sticker Pack';
     if (scope === 'master') {
       return `[${pName}] Master Character Refinement`;
     }
-    const ord = String(slot?.ord ?? 1).padStart(2, '0');
+    const ord = String(slot?.ordinal ?? slot?.ord ?? 1).padStart(2, '0');
     return `[${pName}] #${ord} ${slot?.caption || ''} Revision Request`;
-  }, [activeProject?.name, scope, slot?.ord, slot?.caption]);
+  }, [activeProject?.name, scope, slot?.ordinal, slot?.ord, slot?.caption]);
 
-  const [selectedIntents, setSelectedIntents] = useState<string[]>(['clean_matte']);
+  const [selectedIntents, setSelectedIntents] = useState<string[]>(['clean_edge']);
   const [note, setNote] = useState('');
   const [subject, setSubject] = useState(defaultSubject);
   const [attachmentObj, setAttachmentObj] = useState<string | null>(null);
@@ -72,7 +76,11 @@ export function AgentEmailScreen({
   const [uploadingAtt, setUploadingAtt] = useState(false);
   const [sending, setSending] = useState(false);
 
-  const defects = slot?.qa_issues ?? slot?.champion?.qa_issues ?? [];
+  const rawDefects = [
+    ...(slot?.qa_issues ?? []),
+    ...(slot?.champion?.qa?.issues?.map((i) => i.code) ?? []),
+  ];
+  const defects = [...new Set(rawDefects)].filter((c) => ALLOWED_CHIPS.has(c));
   const repliedThread = threads.find((th) => th.status === 'replied') ?? threads[0] ?? null;
 
   const toggleIntent = (id: string) => {
@@ -235,7 +243,7 @@ export function AgentEmailScreen({
             <div style={{ fontSize: 15, fontWeight: 700 }}>
               {scope === 'master'
                 ? targetRef?.label || t('s5MasterScopeTag')
-                : `#${String(slot?.ord ?? 1).padStart(2, '0')} ${slot?.caption || ''} · v${slot?.champion?.seq ?? 1}`}
+                : `#${String(slot?.ordinal ?? slot?.ord ?? 1).padStart(2, '0')} ${slot?.caption || ''} · v${slot?.champion?.seq ?? 1}`}
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--taupe)', marginTop: 2 }}>
               {activeProject?.name || ''}
@@ -475,8 +483,8 @@ export function AgentEmailScreen({
                   pushSubScreen({
                     type: 'version-pk',
                     slotId: repliedThread.slot_id!,
-                    leftId: repliedThread.base_candidate_id,
-                    rightId: repliedThread.new_candidate_id,
+                    leftId: repliedThread.base_candidate_id || undefined,
+                    rightId: repliedThread.new_candidate_id || undefined,
                   })
                 }
               >

@@ -39,12 +39,24 @@ export function KeyframePickModal({ slotId, candidateId }: KeyframePickModalProp
     };
   }, [candidateId]);
 
-  const keyframes = candidate?.keyframes ?? [];
+  const keyframes = candidate?.keyframes?.length
+    ? candidate.keyframes
+    : (candidate?.gate?.options ?? []).map((opt, idx) => ({
+        index: idx,
+        asset_id: opt.asset_id,
+        url: opt.url,
+        score: opt.score,
+        recommended: idx === 0 || Boolean(opt.gate_ok),
+      }));
 
   const handleConfirm = async () => {
     setSubmitting(true);
     try {
-      await getRuntime().api.selectKeyframe(candidateId, selectedIdx);
+      const picked = keyframes.find((k) => k.index === selectedIdx);
+      await getRuntime().api.selectKeyframe(candidateId, {
+        index: selectedIdx,
+        ...(picked?.asset_id ? { asset_id: picked.asset_id } : {}),
+      });
       showToast(t('kfSelectedToast'), 'mint');
       await refreshProjectData();
       popSubScreen();
@@ -63,7 +75,7 @@ export function KeyframePickModal({ slotId, candidateId }: KeyframePickModalProp
             <Icon name="chevron-left" size={16} />
           </button>
           <span className="sub-nav-title">
-            {t('kfTitle')} {slot ? `· #${String(slot.ord).padStart(2, '0')} ${slot.caption}` : ''}
+            {t('kfTitle')} {slot ? `· #${String(slot.ordinal ?? slot.ord ?? 1).padStart(2, '0')} ${slot.caption}` : ''}
           </span>
         </div>
       </div>

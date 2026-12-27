@@ -44,14 +44,14 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
 
   const leftCand =
     candidates.find((c) => c.id === leftId) ??
-    candidates.find((c) => c.is_champion) ??
+    candidates.find((c) => c.id === slot?.champion_id || c.is_champion) ??
     candidates[0] ??
     null;
 
   const rightCand =
     candidates.find((c) => c.id === rightId && c.id !== leftCand?.id) ??
     [...candidates]
-      .filter((c) => c.id !== leftCand?.id && c.state !== 'rejected')
+      .filter((c) => c.id !== leftCand?.id && c.status !== 'rejected' && c.state !== 'rejected')
       .sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0))[0] ??
     null;
 
@@ -86,11 +86,18 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
       const api = getRuntime().api;
       let pkId: string | undefined;
       try {
-        const res = await api.submitPkVote(slotId, {
-          winner_id: winner.id,
-          ...(loser?.id ? { loser_id: loser.id } : {}),
-        });
-        pkId = res?.pk_id || res?.id;
+        const contenders = [winner.id, ...(loser?.id ? [loser.id] : [])];
+        if (contenders.length >= 2) {
+          const res = await api.submitPkVote(slotId, {
+            contenders,
+            verdict: 'win',
+            winner_id: winner.id,
+            promote: true,
+          });
+          pkId = res?.match_id || res?.pk_id || res?.id;
+        } else {
+          await api.promoteCandidate(slotId, winner.id);
+        }
       } catch {
         await api.promoteCandidate(slotId, winner.id);
       }
@@ -151,7 +158,7 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
             <Icon name="chevron-left" size={16} />
           </button>
           <span className="sub-nav-title">
-            {t('pkTitle')} {slot ? `· #${String(slot.ord).padStart(2, '0')} ${slot.caption}` : ''}
+            {t('pkTitle')} {slot ? `· #${String(slot.ordinal ?? slot.ord ?? 1).padStart(2, '0')} ${slot.caption}` : ''}
           </span>
         </div>
 

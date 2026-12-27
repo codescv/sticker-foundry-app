@@ -54,7 +54,15 @@ export function IdeaGeneratorScreen() {
         count: packCount,
       });
       if (Array.isArray(res?.proposals) && res.proposals.length > 0) {
-        await getRuntime().api.bulkCreateSlots(activeProjectId, res.proposals);
+        await getRuntime().api.bulkCreateSlots(
+          activeProjectId,
+          res.proposals.map((p) => ({
+            canon_key: p.canon_key,
+            caption: p.caption,
+            meaning_word: p.meaning_word,
+            concept: p.concept ?? { motion: p.action || 'Bounce', mood: 'playful' },
+          })),
+        );
         showToast(t('s2IdeateDone', { count: res.proposals.length }), 'mint');
       } else {
         showToast(t('s2Ideating'), 'ink');
@@ -73,14 +81,14 @@ export function IdeaGeneratorScreen() {
     try {
       const created = await getRuntime().api.createSlot(activeProjectId, {
         caption: `#${slots.length + 1}`,
-        action: t('s2ActionPlaceholder'),
+        concept: { motion: t('s2ActionPlaceholder'), mood: 'happy' },
       });
       showToast(t('s2SlotAdded'), 'mint');
       await refreshProjectData(activeProjectId);
       if (created?.id) {
         setEditingSlotId(created.id);
         setEditCaption(created.caption);
-        setEditAction(created.action || '');
+        setEditAction(created.concept?.motion || created.action || '');
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('loading'), 'danger');
@@ -91,7 +99,7 @@ export function IdeaGeneratorScreen() {
     try {
       await getRuntime().api.patchSlot(slotId, {
         caption: editCaption.trim() || '#1',
-        action: editAction.trim(),
+        concept: { motion: editAction.trim() },
       });
       setEditingSlotId(null);
       await refreshProjectData(activeProjectId ?? undefined);
@@ -308,18 +316,18 @@ export function IdeaGeneratorScreen() {
                       onClick={() => {
                         setEditingSlotId(slot.id);
                         setEditCaption(slot.caption);
-                        setEditAction(slot.action || slot.prompt || '');
+                        setEditAction(slot.concept?.motion || slot.action || slot.prompt || '');
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                         <span className="num-font" style={{ fontSize: 11.5, color: 'var(--taupe)' }}>
-                          #{String(slot.ord ?? idx + 1).padStart(2, '0')}
+                          #{String(slot.ordinal ?? slot.ord ?? idx + 1).padStart(2, '0')}
                         </span>
                         <span className="caption-chip">
                           <span>{slot.caption}</span>
                           <Icon name="edit" size={10} color="var(--taupe-soft)" />
                         </span>
-                        {slot.mood && (
+                        {(slot.concept?.mood || slot.mood) && (
                           <span
                             style={{
                               fontSize: 10,
@@ -330,7 +338,7 @@ export function IdeaGeneratorScreen() {
                               borderRadius: 6,
                             }}
                           >
-                            {slot.mood}
+                            {slot.concept?.mood || slot.mood}
                           </span>
                         )}
                       </div>
@@ -344,7 +352,7 @@ export function IdeaGeneratorScreen() {
                           textOverflow: 'ellipsis',
                         }}
                       >
-                        {slot.action || slot.prompt || '-'}
+                        {slot.concept?.motion || slot.action || slot.prompt || '-'}
                       </div>
                     </button>
                   )}

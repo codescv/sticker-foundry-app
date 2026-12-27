@@ -1,22 +1,29 @@
+import {
+  ALLOWLISTED_PATCH_POINTERS,
+  CAPTION_ANIMS,
+  PATCH_BOUNDS,
+  type CaptionAnim,
+} from '@sticker-foundry/protocol';
 import type {
-  CaptionAnim,
   FineTuneRecipe,
   ForkRequestBody,
   Rfc6902PatchOp,
   SlotCandidate,
 } from './types';
 
+export { ALLOWLISTED_PATCH_POINTERS };
+
 export const RECIPE_BOUNDS = {
-  EXTRA_SCALE_MIN: 0.6,
-  EXTRA_SCALE_MAX: 1.5,
-  OFFSET_MIN: -120,
-  OFFSET_MAX: 120,
-  CAPTION_MAX_LEN: 40,
-  CAPTION_Y_MIN: 240,
-  CAPTION_Y_MAX: 470,
-  CAPTION_SIZE_MIN: 0.5,
-  CAPTION_SIZE_MAX: 1.8,
-  VALID_ANIMS: ['pop_stagger', 'static', 'bounce'] as readonly CaptionAnim[],
+  EXTRA_SCALE_MIN: PATCH_BOUNDS.EXTRA_SCALE_MIN,
+  EXTRA_SCALE_MAX: PATCH_BOUNDS.EXTRA_SCALE_MAX,
+  OFFSET_MIN: PATCH_BOUNDS.OFFSET_480_MIN,
+  OFFSET_MAX: PATCH_BOUNDS.OFFSET_480_MAX,
+  CAPTION_MAX_LEN: PATCH_BOUNDS.CAPTION_TEXT_MAX_CHARS,
+  CAPTION_Y_MIN: PATCH_BOUNDS.CAPTION_Y_480_MIN,
+  CAPTION_Y_MAX: PATCH_BOUNDS.CAPTION_Y_480_MAX,
+  CAPTION_SIZE_MIN: PATCH_BOUNDS.CAPTION_SIZE_SCALE_MIN,
+  CAPTION_SIZE_MAX: PATCH_BOUNDS.CAPTION_SIZE_SCALE_MAX,
+  VALID_ANIMS: CAPTION_ANIMS,
 } as const;
 
 export const DEFAULT_RECIPE: FineTuneRecipe = {
@@ -74,7 +81,7 @@ export function normalizeRecipe(
     RECIPE_BOUNDS.CAPTION_SIZE_MAX,
   );
   const animRaw = raw?.caption?.anim;
-  const anim: CaptionAnim = RECIPE_BOUNDS.VALID_ANIMS.includes(animRaw as CaptionAnim)
+  const anim: CaptionAnim = (RECIPE_BOUNDS.VALID_ANIMS as readonly string[]).includes(String(animRaw))
     ? (animRaw as CaptionAnim)
     : DEFAULT_RECIPE.caption_anim;
 
@@ -91,7 +98,7 @@ export function normalizeRecipe(
 
 /**
  * Emits minimal RFC 6902 patch ops strictly within the 7 allowlisted mobile pointers
- * and hard server bounds from architecture_plan.md §2.4.
+ * and hard server bounds from `@sticker-foundry/protocol`.
  */
 export function buildCanvasPatchOps(
   base: FineTuneRecipe,
@@ -148,7 +155,7 @@ export function buildCanvasPatchOps(
 
   if (
     draft.caption_anim !== base.caption_anim &&
-    RECIPE_BOUNDS.VALID_ANIMS.includes(draft.caption_anim)
+    (RECIPE_BOUNDS.VALID_ANIMS as readonly string[]).includes(draft.caption_anim)
   ) {
     ops.push({ op: 'replace', path: '/caption/anim', value: draft.caption_anim });
   }
@@ -171,7 +178,7 @@ export function buildForkPayload(
   draft: FineTuneRecipe,
   label?: string,
 ): ForkRequestBody {
-  const safeLabel = label ? label.replace(/[\r\n\0]+/g, ' ').trim().slice(0, 80) : undefined;
+  const safeLabel = label ? label.replace(/[\r\n\0]+/g, ' ').trim().slice(0, PATCH_BOUNDS.FORK_LABEL_MAX_CHARS) : undefined;
   return {
     entry_stage: 'assemble',
     ...(safeLabel ? { label: safeLabel } : {}),

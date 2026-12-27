@@ -16,7 +16,6 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   page,
 }) => {
   const consoleErrors: string[] = [];
-  const cspViolations: string[] = [];
 
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
@@ -61,7 +60,16 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   await page.getByTestId('tab-board').click();
   await expect(page.getByTestId('screen-board')).toBeVisible();
 
-  // Accept top keyframes if banner is shown
+  // Optional screenshot capture if SF_E2E_SCREENSHOT env is provided
+  if (process.env.SF_E2E_SCREENSHOT) {
+    const closeToast = page.locator('[aria-label="Close notification"]').first();
+    if (await closeToast.isVisible().catch(() => false)) {
+      await closeToast.click();
+    }
+    await page.screenshot({ path: process.env.SF_E2E_SCREENSHOT, fullPage: false });
+  }
+
+  // Accept top keyframes if banner is visible (mockAdapter seeds slot_03 awaiting_pick)
   const acceptTopBtn = page.getByTestId('accept-top-keyframes-btn');
   if (await acceptTopBtn.isVisible().catch(() => false)) {
     await acceptTopBtn.click();
@@ -117,7 +125,10 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   await page.getByTestId('tab-export').click();
   await expect(page.getByTestId('screen-export')).toBeVisible();
   await expect(page.getByTestId('readiness-checklist')).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
   await page.getByTestId('export-save-zip-btn').click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.zip$/i);
 
   // 9. Settings Sheet & 3-Locale Switching (zh-CN / en / ja)
   await page.getByTestId('tab-character').click();
@@ -134,10 +145,9 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   await expect(page.getByTestId('settings-screen')).toContainText('工坊设置与连接');
 
   // 10. Security Assertions: 0 CSP violations, 0 console errors, 0 storage token leaks
-  const violations = await page.evaluate(
+  const cspViolations = await page.evaluate(
     () => (window as unknown as { __cspViolations: string[] }).__cspViolations,
   );
-  cspViolations.push(...violations);
   expect(cspViolations).toEqual([]);
   expect(consoleErrors).toEqual([]);
 

@@ -12,12 +12,8 @@ const EXPECTED_CSP =
 
 function extractCspMeta(html: string): string | null {
   const match =
-    /<meta\s+[^>]*http-equiv=["']Content-Security-Policy["'][^>]*content=["']([^"']+)["'][^>]*>/i.exec(
-      html,
-    ) ??
-    /<meta\s+[^>]*content=["']([^"']+)["'][^>]*http-equiv=["']Content-Security-Policy["'][^>]*>/i.exec(
-      html,
-    );
+    /<meta\s+[^>]*http-equiv="Content-Security-Policy"[^>]*content="([^"]+)"[^>]*>/i.exec(html) ??
+    /<meta\s+[^>]*content="([^"]+)"[^>]*http-equiv="Content-Security-Policy"[^>]*>/i.exec(html);
   return match?.[1]?.trim() ?? null;
 }
 
