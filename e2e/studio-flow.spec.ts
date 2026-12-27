@@ -64,6 +64,84 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
   });
   expect(orderOk).toBe(true);
 
+  // Reference photo long-press -> Action sheet (Edit & Delete) -> Interactive Crop Editor -> Save
+  const initialRefThumb = page.locator('[data-testid^="ref-thumb-"]').first();
+  await expect(initialRefThumb).toBeVisible();
+  const refBox = await initialRefThumb.boundingBox();
+  expect(refBox).not.toBeNull();
+  if (refBox) {
+    await page.mouse.move(refBox.x + refBox.width / 2, refBox.y + refBox.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(520);
+    await page.mouse.up();
+  }
+  await expect(page.getByTestId('ref-action-sheet')).toBeVisible();
+  await expect(page.getByTestId('ref-action-edit-btn')).toBeVisible();
+  await expect(page.getByTestId('ref-action-delete-btn')).toBeVisible();
+
+  // Open Edit & Crop modal from long-press action sheet
+  await page.getByTestId('ref-action-edit-btn').click();
+  await expect(page.getByTestId('ref-crop-modal')).toBeVisible();
+  await expect(page.getByTestId('ref-crop-canvas')).toBeVisible();
+  await expect(page.getByTestId('ref-crop-dims')).toBeVisible();
+
+  // Drag corner handle to crop, test 90 deg rotation, update label/note, and save cropped reference
+  const seHandle = page.getByTestId('crop-handle-se');
+  const seBox = await seHandle.boundingBox();
+  expect(seBox).not.toBeNull();
+  if (seBox) {
+    await page.mouse.move(seBox.x + seBox.width / 2, seBox.y + seBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(seBox.x + seBox.width / 2 - 42, seBox.y + seBox.height / 2 - 36, { steps: 4 });
+    await page.mouse.up();
+  }
+  await page.getByTestId('crop-rotate-btn').click();
+  await expect(page.getByTestId('ref-crop-dims')).toContainText('90°');
+  await page.getByTestId('ref-edit-label-input').fill('Cropped Ref');
+  await page.getByTestId('ref-edit-note-input').fill('Focused head portrait');
+  await page.getByTestId('ref-edit-save-btn').click();
+  await expect(page.getByTestId('ref-crop-modal')).toBeHidden();
+
+  const updatedRefThumb = page.locator('[data-testid^="ref-thumb-"]').first();
+  await expect(updatedRefThumb).toContainText('Cropped Ref');
+
+  // Short tap on reference photo opens preview modal (and closes cleanly)
+  await updatedRefThumb.click();
+  await expect(page.getByTestId('ref-preview-modal')).toBeVisible();
+  await expect(page.getByTestId('ref-preview-modal')).toContainText('Focused head portrait');
+  await page.locator('[data-testid="ref-preview-modal"] button[aria-label]').first().click();
+  await expect(page.getByTestId('ref-preview-modal')).toBeHidden();
+
+  // Long-press reference photo -> Delete -> Cancel keeps it -> Confirm removes it
+  const refsBeforeDel = await page.locator('[data-testid^="ref-thumb-"]').count();
+  const updatedRefBox = await updatedRefThumb.boundingBox();
+  expect(updatedRefBox).not.toBeNull();
+  if (updatedRefBox) {
+    await page.mouse.move(updatedRefBox.x + updatedRefBox.width / 2, updatedRefBox.y + updatedRefBox.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(520);
+    await page.mouse.up();
+  }
+  await expect(page.getByTestId('ref-action-sheet')).toBeVisible();
+  await page.getByTestId('ref-action-delete-btn').click();
+  await expect(page.getByTestId('confirm-delete-ref-modal')).toBeVisible();
+  await page.getByTestId('cancel-delete-ref-btn').click();
+  await expect(page.getByTestId('confirm-delete-ref-modal')).toBeHidden();
+  await expect(page.locator('[data-testid^="ref-thumb-"]')).toHaveCount(refsBeforeDel);
+
+  if (updatedRefBox) {
+    await page.mouse.move(updatedRefBox.x + updatedRefBox.width / 2, updatedRefBox.y + updatedRefBox.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(520);
+    await page.mouse.up();
+  }
+  await expect(page.getByTestId('ref-action-sheet')).toBeVisible();
+  await page.getByTestId('ref-action-delete-btn').click();
+  await expect(page.getByTestId('confirm-delete-ref-modal')).toBeVisible();
+  await page.getByTestId('confirm-delete-ref-btn').click();
+  await expect(page.getByTestId('confirm-delete-ref-modal')).toBeHidden();
+  await expect(page.locator('[data-testid^="ref-thumb-"]')).toHaveCount(refsBeforeDel - 1);
+
   // AI Auto-Think button -> opens 3-option modal -> pick 1 -> fills requirement box
   // Ideation runs must NOT pollute the Character Generation Progress card
   await page.getByTestId('ai-auto-think-btn').click();

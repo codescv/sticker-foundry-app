@@ -45,6 +45,8 @@ export type IconName =
   | 'globe'
   | 'info'
   | 'scissors'
+  | 'crop'
+  | 'rotate-cw'
   | 'spinner'
   | 'link'
   | 'comment';
@@ -413,6 +415,20 @@ export function Icon({
           <circle cx="6" cy="18" r="3" />
           <line x1="20" y1="4" x2="8.12" y2="15.88" />
           <line x1="14.47" y1="14.48" x2="20" y2="20" />
+        </svg>
+      );
+    case 'crop':
+      return (
+        <svg {...common}>
+          <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+          <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+        </svg>
+      );
+    case 'rotate-cw':
+      return (
+        <svg {...common}>
+          <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+          <path d="M21 3v5h-5" />
         </svg>
       );
     case 'spinner':

@@ -20,7 +20,9 @@ export function errorText(err: unknown, t: TranslateFn): string {
     if (code === 'ENGINE_OFFLINE') return t('errEngineOffline');
     if (code === 'EMAIL_BRIDGE_UNAVAILABLE') return t('errAgentChannelUnavailable');
     if (code === 'RATE_LIMITED') return t('errRateLimited');
-    if (code === 'TOO_LARGE') return t('errTooLarge');
+    if (code === 'TOO_LARGE' || code === 'REF_TOO_LARGE') return t('errTooLarge');
+    if (code === 'REF_DUPLICATE') return t('errRefDuplicate');
+    if (code === 'REF_LIMIT') return t('errRefLimit');
     if (code === 'UNSUPPORTED_MEDIA') return t('errUnsupportedMedia');
     if (code === 'NOT_FOUND') return t('errNotFound');
     if (

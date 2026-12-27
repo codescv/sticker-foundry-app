@@ -101,6 +101,8 @@ interface MockRef {
   height: number;
   mime: string;
   bytes: number;
+  use?: boolean;
+  aspects?: string[];
   created_at: number;
 }
 
@@ -837,7 +839,7 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     usable: true,
     origin: r.parent_ref_id ? 'refined' : 'generated',
     metrics: {},
-    meta: { use: true },
+    meta: { use: r.use !== false, ...(r.aspects ? { aspects: r.aspects } : {}) },
   });
 
   const formatCandidate = (c: MockCandidate) => ({
@@ -1061,7 +1063,10 @@ export function createMockStudioAdapter(): MockStudioAdapter {
         p.updated_at = Date.now();
       }
       const pRefs = [...refs.values()].filter((r) => r.project_id === p.id);
-      const styleRefs = pRefs.filter((r) => r.role === 'style_ref').map(formatRef);
+      const styleRefs = pRefs
+        .filter((r) => r.role === 'style_ref')
+        .sort((a, b) => a.sort_order - b.sort_order || a.created_at - b.created_at)
+        .map(formatRef);
       const cands = pRefs.filter((r) => r.role === 'master' || r.role === 'master_alt').map(formatRef);
       const locked = cands.find((c) => c.role === 'master' && c.locked === 1) ?? null;
       return ok({
@@ -1069,6 +1074,7 @@ export function createMockStudioAdapter(): MockStudioAdapter {
         brief_rev: p.brief_rev,
         ideation_rev: p.ideation_rev,
         project_rev: p.rev,
+        limits: { max_refs: 12, max_ref_bytes: 10 * 1024 * 1024, note_max: 600, label_max: 80 },
         brief: p.masterBrief,
         ideation: p.masterIdeation,
         refs: styleRefs,
@@ -1219,6 +1225,9 @@ export function createMockStudioAdapter(): MockStudioAdapter {
           ? b.sha256
           : fx.styleRef.sha256;
         const asset = assetsByKey.get(`${p.id}:${sha}`) ?? fx.styleRef;
+        const maxSort = [...refs.values()]
+          .filter((item) => item.project_id === p.id && item.role === 'style_ref')
+          .reduce((acc, item) => Math.max(acc, item.sort_order), -1);
         const created: MockRef = {
           id: refId,
           project_id: p.id,
@@ -1229,12 +1238,14 @@ export function createMockStudioAdapter(): MockStudioAdapter {
           epoch: 1,
           label: String(b.label || 'Uploaded Reference'),
           note: String(b.note || ''),
-          sort_order: refs.size + 1,
+          sort_order: maxSort + 1,
           parent_ref_id: null,
           width: asset.width,
           height: asset.height,
           mime: asset.mime,
           bytes: asset.bytes.length,
+          use: true,
+          ...(Array.isArray(b.aspects) ? { aspects: b.aspects.map(String) } : {}),
           created_at: Date.now(),
         };
         refs.set(refId, created);
@@ -1244,12 +1255,17 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     }
 
     if ((m = /^\/api\/projects\/([^/]+)\/refs\/reorder$/.exec(pathname)) && method === 'POST') {
-      const ids = Array.isArray(b.ref_ids) ? b.ref_ids.map(String) : [];
+      const ids = Array.isArray(b.ordered_ids)
+        ? b.ordered_ids.map(String)
+        : Array.isArray(b.ref_ids)
+          ? b.ref_ids.map(String)
+          : [];
       ids.forEach((id, idx) => {
         const r = refs.get(id);
-        if (r && r.project_id === m![1]) r.sort_order = idx + 1;
+        if (r && r.project_id === m![1]) r.sort_order = idx;
       });
-      return ok({ reordered: ids.length });
+      pushEvent('refs.updated', m[1], m[1], { project_id: m[1], reordered: true });
+      return ok({ ordered_ids: ids });
     }
 
     if ((m = /^\/api\/projects\/([^/]+)\/refs\/([^/]+)$/.exec(pathname))) {
@@ -1257,7 +1273,10 @@ export function createMockStudioAdapter(): MockStudioAdapter {
       if (!r || r.project_id !== m[1]) return err(404, 'NOT_FOUND', `Ref not found: ${m[2]}`);
       if (method === 'PATCH') {
         if (b.note !== undefined) r.note = String(b.note);
-        if (b.label !== undefined) r.label = String(b.label);
+        if (b.label !== undefined && String(b.label).trim()) r.label = String(b.label).trim();
+        if (typeof b.use === 'boolean') r.use = b.use;
+        if (Array.isArray(b.aspects)) r.aspects = b.aspects.map(String);
+        pushEvent('refs.updated', r.project_id, r.id, { project_id: r.project_id, ref_id: r.id, patched: true });
         return ok(formatRef(r));
       }
       if (method === 'DELETE') {

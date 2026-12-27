@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
+import { RefCropEditorModal } from '../components/RefCropEditorModal';
 import { SwipeDismissBanner } from '../components/SwipeDismissBanner';
 import { errorText } from '../i18n/errors';
 import { pickImages } from '../native/camera';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import { ApiError } from '../net/api';
-import { uploadReferencePhotoToProject } from '../net/mediaUpload';
+import { replaceReferencePhotoInProject, uploadReferencePhotoToProject } from '../net/mediaUpload';
 import type { CharacterRef, MasterIdeationConcept, MasterRunDto } from '../net/types';
 import { useAuthStore } from '../store/authStore';
 import { getRuntime } from '../store/runtime';
@@ -16,6 +17,8 @@ import { useT, useUiStore } from '../store/uiStore';
 const ACTIVE_JOB_STATES = new Set(['waiting', 'queued', 'running', 'gated', 'needs_consent']);
 const TERMINAL_JOB_STATES = new Set(['succeeded', 'failed', 'cancelled', 'interrupted', 'blocked_safety']);
 const AI_THINK_TIMEOUT_MS = 180_000;
+const REF_LONG_PRESS_MS = 450;
+const REF_LONG_PRESS_MOVE_SLOP_PX = 10;
 
 interface NormalizedThinkOption {
   id: string;
@@ -124,16 +127,36 @@ export function CharacterDesignScreen() {
   const [submittingMode, setSubmittingMode] = useState<'modify' | 'regenerate' | null>(null);
   const [uploading, setUploading] = useState(false);
   const [locking, setLocking] = useState(false);
+  const [pressingRefId, setPressingRefId] = useState<string | null>(null);
+  const [refActionTarget, setRefActionTarget] = useState<CharacterRef | null>(null);
+  const [previewRefTarget, setPreviewRefTarget] = useState<CharacterRef | null>(null);
+  const [editingRefTarget, setEditingRefTarget] = useState<CharacterRef | null>(null);
+  const [savingRefEdit, setSavingRefEdit] = useState(false);
+  const [confirmDeleteRef, setConfirmDeleteRef] = useState<CharacterRef | null>(null);
+  const [deletingRefId, setDeletingRefId] = useState<string | null>(null);
   const [confirmDeleteCandidate, setConfirmDeleteCandidate] = useState<CharacterRef | null>(null);
   const [deletingCandidateId, setDeletingCandidateId] = useState<string | null>(null);
   const submitLockRef = useRef(false);
+  const refEditLockRef = useRef(false);
   const requirementRef = useRef<HTMLTextAreaElement | null>(null);
   const mountedRef = useRef(true);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressStartRef = useRef<{ pointerId: number; refId: string; x: number; y: number } | null>(null);
+  const suppressNextRefClickRef = useRef<{ refId: string; until: number } | null>(null);
+  const lastLongPressRef = useRef<{ refId: string; at: number } | null>(null);
+  const refActionOpenedAtRef = useRef<number>(0);
+  const refActionBackdropDownRef = useRef<boolean>(false);
+
+  const maxRefs = masterStudio?.limits?.max_refs ?? 12;
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -447,6 +470,158 @@ export function CharacterDesignScreen() {
     }
   };
 
+  const cancelRefLongPress = (pointerId?: number) => {
+    const st = longPressStartRef.current;
+    if (pointerId !== undefined && st && st.pointerId !== pointerId) return;
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressStartRef.current = null;
+    setPressingRefId(null);
+  };
+
+  const openRefActionSheet = (ref: CharacterRef, now: number) => {
+    refActionOpenedAtRef.current = now;
+    refActionBackdropDownRef.current = false;
+    void hapticTap();
+    setRefActionTarget(ref);
+  };
+
+  const handleRefPointerDown = (ref: CharacterRef) => (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    cancelRefLongPress();
+    suppressNextRefClickRef.current = null;
+    longPressStartRef.current = { pointerId: e.pointerId, refId: ref.id, x: e.clientX, y: e.clientY };
+    setPressingRefId(ref.id);
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTimerRef.current = null;
+      longPressStartRef.current = null;
+      const now = Date.now();
+      lastLongPressRef.current = { refId: ref.id, at: now };
+      suppressNextRefClickRef.current = { refId: ref.id, until: now + 800 };
+      setPressingRefId(null);
+      openRefActionSheet(ref, now);
+    }, REF_LONG_PRESS_MS);
+  };
+
+  const handleRefPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const st = longPressStartRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
+    if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > REF_LONG_PRESS_MOVE_SLOP_PX) {
+      cancelRefLongPress(e.pointerId);
+    }
+  };
+
+  const handleRefPointerEnd = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    cancelRefLongPress(e.pointerId);
+  };
+
+  const handleRefClick = (ref: CharacterRef) => () => {
+    const sup = suppressNextRefClickRef.current;
+    if (sup && sup.refId === ref.id && Date.now() <= sup.until) {
+      suppressNextRefClickRef.current = null;
+      return;
+    }
+    suppressNextRefClickRef.current = null;
+    void hapticTap();
+    setPreviewRefTarget(ref);
+  };
+
+  const handleRefContextMenu = (ref: CharacterRef) => (e: ReactMouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    cancelRefLongPress();
+    const now = Date.now();
+    // Avoid double haptic / re-open when Android WebView fires contextmenu ~50ms after our 450ms timer.
+    if (
+      refActionTarget !== null ||
+      (lastLongPressRef.current &&
+        lastLongPressRef.current.refId === ref.id &&
+        now - lastLongPressRef.current.at < 1000)
+    ) {
+      return;
+    }
+    if (e.button !== 2) {
+      suppressNextRefClickRef.current = { refId: ref.id, until: now + 800 };
+    }
+    openRefActionSheet(ref, now);
+  };
+
+  const handleConfirmDeleteRef = async () => {
+    if (!activeProjectId || !confirmDeleteRef || deletingRefId) return;
+    const target = confirmDeleteRef;
+    setDeletingRefId(target.id);
+    try {
+      await getRuntime().api.deleteProjectRef(activeProjectId, target.id);
+      removeMasterRefLocal(target.id);
+      setConfirmDeleteRef(null);
+      void hapticSuccess();
+      showToast(t('s1RefDeletedToast'), 'mint');
+      await refreshMasterOnly(activeProjectId);
+    } catch (err) {
+      showToast(errorText(err, t), 'danger');
+    } finally {
+      setDeletingRefId(null);
+    }
+  };
+
+  const handleSaveRefEdit = async (result: {
+    label: string;
+    note: string;
+    croppedFile: File | null;
+    cropChanged: boolean;
+  }) => {
+    if (!activeProjectId || !editingRefTarget || savingRefEdit || refEditLockRef.current) return;
+    const target = editingRefTarget;
+    const prevLabel = (target.label || '').trim();
+    const prevNote = (target.note || '').trim();
+    const effectiveLabel = result.label || prevLabel;
+    const metaChanged = effectiveLabel !== prevLabel || result.note !== prevNote;
+
+    if (!result.cropChanged && !metaChanged) {
+      setEditingRefTarget(null);
+      return;
+    }
+
+    refEditLockRef.current = true;
+    setSavingRefEdit(true);
+    try {
+      if (result.cropChanged && result.croppedFile) {
+        const currentIds = uploadedRefs.map((r) => r.id);
+        await replaceReferencePhotoInProject({
+          relayOrigin,
+          deviceToken,
+          api: getRuntime().api,
+          projectId: activeProjectId,
+          existingRef: target,
+          currentRefIds: currentIds,
+          file: result.croppedFile,
+          label: effectiveLabel || target.label,
+          note: result.note,
+        });
+        void hapticSuccess();
+        showToast(t('s1RefCroppedToast'), 'mint');
+      } else {
+        await getRuntime().api.patchProjectRef(activeProjectId, target.id, {
+          ...(effectiveLabel ? { label: effectiveLabel } : {}),
+          note: result.note,
+        });
+        void hapticSuccess();
+        showToast(t('s1RefEditedToast'), 'mint');
+      }
+      setEditingRefTarget(null);
+      await refreshMasterOnly(activeProjectId);
+    } catch (err) {
+      showToast(errorText(err, t), 'danger');
+      if (result.cropChanged) {
+        void refreshMasterOnly(activeProjectId);
+      }
+    } finally {
+      refEditLockRef.current = false;
+      setSavingRefEdit(false);
+    }
+  };
+
   const handleConfirmDeleteCandidate = async () => {
     if (!activeProjectId || !confirmDeleteCandidate || deletingCandidateId) return;
     const target = confirmDeleteCandidate;
@@ -570,9 +745,11 @@ export function CharacterDesignScreen() {
       <section className="card s1-ref-card" data-testid="master-refs-section">
         <div className="sec-row">
           <span className="sec-label">
-            {t('s1RefsTitle')} · <span className="num-font">{uploadedRefs.length}/4</span>
+            {t('s1RefsTitle')} · <span className="num-font">{uploadedRefs.length}/{maxRefs}</span>
           </span>
-          <span className="sec-meta">{t('s1RefsHint')}</span>
+          <span className="sec-meta">
+            {uploadedRefs.length > 0 ? t('s1RefsLongPressHint') : t('s1RefsHint')}
+          </span>
         </div>
 
         <div className="s1-ref-strip">
@@ -588,10 +765,23 @@ export function CharacterDesignScreen() {
           </button>
 
           {uploadedRefs.map((ref, idx) => (
-            <div key={ref.id} className="s1-ref-thumb">
+            <button
+              key={ref.id}
+              type="button"
+              className={`s1-ref-thumb${pressingRefId === ref.id ? ' pressing' : ''}`}
+              aria-label={ref.label || `${t('s1RefsTitle')} #${idx + 1}`}
+              data-testid={`ref-thumb-${ref.id}`}
+              onPointerDown={handleRefPointerDown(ref)}
+              onPointerMove={handleRefPointerMove}
+              onPointerUp={handleRefPointerEnd}
+              onPointerCancel={handleRefPointerEnd}
+              onPointerLeave={handleRefPointerEnd}
+              onClick={handleRefClick(ref)}
+              onContextMenu={handleRefContextMenu(ref)}
+            >
               <CachedStickerImg src={ref.thumb_url || ref.url} alt={ref.label || `Ref ${idx + 1}`} />
               <span className="mini-tag">{ref.label || `#${idx + 1}`}</span>
-            </div>
+            </button>
           ))}
 
           {realPalette.length > 0 && (
@@ -932,6 +1122,326 @@ export function CharacterDesignScreen() {
                   )}
                 </button>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reference Photo Long-Press Action Sheet (Edit / Delete) */}
+      {refActionTarget && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('s1RefActionsTitle')}
+          onPointerDown={(e) => {
+            refActionBackdropDownRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            const allowClose =
+              e.target === e.currentTarget &&
+              refActionBackdropDownRef.current &&
+              Date.now() - refActionOpenedAtRef.current >= 350;
+            refActionBackdropDownRef.current = false;
+            if (allowClose) {
+              setRefActionTarget(null);
+            }
+          }}
+        >
+          <div
+            className="modal-sheet"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="ref-action-sheet"
+          >
+            <div className="sec-row" style={{ marginBottom: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <div
+                  className="dot-mat"
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 12,
+                    overflow: 'hidden',
+                    border: '1px solid #EAE0D2',
+                    flexShrink: 0,
+                  }}
+                >
+                  <CachedStickerImg
+                    src={refActionTarget.thumb_url || refActionTarget.url}
+                    alt={refActionTarget.label || t('s1RefsTitle')}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 15, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {refActionTarget.label || t('s1RefActionsTitle')}
+                  </div>
+                  {refActionTarget.note && (
+                    <div style={{ fontSize: 11.5, color: 'var(--taupe)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {refActionTarget.note}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={t('close')}
+                onClick={() => setRefActionTarget(null)}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+              <button
+                type="button"
+                className="ref-action-row"
+                data-testid="ref-action-edit-btn"
+                onClick={() => {
+                  const target = refActionTarget;
+                  void hapticTap();
+                  setRefActionTarget(null);
+                  setEditingRefTarget(target);
+                }}
+              >
+                <span className="ref-action-icon">
+                  <Icon name="crop" size={17} />
+                </span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--ink)' }}>
+                    {t('s1RefActionEdit')}
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--taupe)', marginTop: 2 }}>
+                    {t('s1RefActionEditDesc')}
+                  </div>
+                </div>
+                <Icon name="chevron-right" size={16} color="var(--taupe-soft)" />
+              </button>
+
+              <button
+                type="button"
+                className="ref-action-row danger"
+                data-testid="ref-action-delete-btn"
+                onClick={() => {
+                  const target = refActionTarget;
+                  void hapticTap();
+                  setRefActionTarget(null);
+                  setConfirmDeleteRef(target);
+                }}
+              >
+                <span className="ref-action-icon">
+                  <Icon name="trash" size={17} />
+                </span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--danger)' }}>
+                    {t('s1RefActionDelete')}
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--ink-2)', marginTop: 2 }}>
+                    {t('s1RefActionDeleteDesc')}
+                  </div>
+                </div>
+                <Icon name="chevron-right" size={16} color="var(--danger)" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ width: '100%', marginTop: 12 }}
+              onClick={() => setRefActionTarget(null)}
+              data-testid="ref-action-cancel-btn"
+            >
+              {t('cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Reference Photo Tap Preview Modal */}
+      {previewRefTarget && (
+        <div
+          className="modal-backdrop center"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('s1RefPreviewTitle')}
+          onClick={() => setPreviewRefTarget(null)}
+        >
+          <div
+            className="modal-sheet"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="ref-preview-modal"
+          >
+            <div className="sec-row" style={{ marginBottom: 10 }}>
+              <span style={{ fontSize: 15.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {previewRefTarget.label || t('s1RefPreviewTitle')}
+              </span>
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={t('close')}
+                onClick={() => setPreviewRefTarget(null)}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+
+            <div
+              className="dot-mat"
+              style={{
+                borderRadius: 16,
+                border: '1px solid #EAE0D2',
+                minHeight: 200,
+                maxHeight: '46vh',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                overflow: 'hidden',
+                padding: 10,
+              }}
+            >
+              <CachedStickerImg
+                src={previewRefTarget.url || previewRefTarget.thumb_url}
+                alt={previewRefTarget.label || t('s1RefPreviewTitle')}
+                style={{ maxWidth: '100%', maxHeight: '42vh', objectFit: 'contain', borderRadius: 10 }}
+              />
+            </div>
+
+            {previewRefTarget.note && (
+              <p style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 10, lineHeight: 1.5 }}>
+                {previewRefTarget.note}
+              </p>
+            )}
+
+            <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn btn-danger-soft"
+                style={{ flex: 1 }}
+                data-testid="ref-preview-delete-btn"
+                onClick={() => {
+                  const target = previewRefTarget;
+                  void hapticTap();
+                  setPreviewRefTarget(null);
+                  setConfirmDeleteRef(target);
+                }}
+              >
+                <Icon name="trash" size={15} />
+                <span>{t('delete')}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1.3 }}
+                data-testid="ref-preview-edit-btn"
+                onClick={() => {
+                  const target = previewRefTarget;
+                  void hapticTap();
+                  setPreviewRefTarget(null);
+                  setEditingRefTarget(target);
+                }}
+              >
+                <Icon name="crop" size={15} />
+                <span>{t('s1RefActionEdit')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reference Photo Edit & Crop Modal */}
+      {editingRefTarget && (
+        <RefCropEditorModal
+          refItem={editingRefTarget}
+          saving={savingRefEdit}
+          onClose={() => setEditingRefTarget(null)}
+          onSave={handleSaveRefEdit}
+        />
+      )}
+
+      {/* In-app Delete Reference Confirmation Modal */}
+      {confirmDeleteRef && (
+        <div
+          className="modal-backdrop center"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('s1DeleteRefTitle')}
+          onClick={() => {
+            if (!deletingRefId) setConfirmDeleteRef(null);
+          }}
+        >
+          <div
+            className="modal-sheet"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="confirm-delete-ref-modal"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 13,
+                  background: 'var(--danger-soft)',
+                  border: '1px solid var(--danger-ring)',
+                  color: 'var(--danger)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <Icon name="trash" size={18} />
+              </div>
+              <div style={{ fontSize: 16, fontWeight: 700 }}>{t('s1DeleteRefTitle')}</div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <div
+                className="dot-mat"
+                style={{
+                  width: 54,
+                  height: 54,
+                  borderRadius: 12,
+                  border: '1px solid #EAE0D2',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                }}
+              >
+                <CachedStickerImg
+                  src={confirmDeleteRef.thumb_url || confirmDeleteRef.url}
+                  alt={confirmDeleteRef.label || t('s1RefsTitle')}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              </div>
+              <p style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5 }}>
+                {t('s1DeleteRefBody', {
+                  label: confirmDeleteRef.label || confirmDeleteRef.id,
+                })}
+              </p>
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ flex: 1 }}
+                disabled={Boolean(deletingRefId)}
+                onClick={() => setConfirmDeleteRef(null)}
+                data-testid="cancel-delete-ref-btn"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-soft"
+                style={{ flex: 1.2, fontWeight: 700 }}
+                disabled={Boolean(deletingRefId)}
+                onClick={() => void handleConfirmDeleteRef()}
+                data-testid="confirm-delete-ref-btn"
+              >
+                <Icon name="trash" size={15} />
+                <span>{deletingRefId ? t('s1DeletingRef') : t('delete')}</span>
+              </button>
             </div>
           </div>
         </div>

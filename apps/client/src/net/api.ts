@@ -267,7 +267,7 @@ export class StudioApiClient {
 
   async addProjectRef(
     pid: string,
-    payload: { asset_id: string; sha256?: string; role?: string; label?: string },
+    payload: { asset_id: string; sha256?: string; role?: string; label?: string; note?: string; aspects?: string[] },
   ): Promise<CharacterRef> {
     const { data } = await this.call<CharacterRef | { ref: CharacterRef }>({
       method: 'POST',
@@ -275,6 +275,27 @@ export class StudioApiClient {
       body: payload,
     });
     return 'ref' in data && data.ref ? data.ref : (data as CharacterRef);
+  }
+
+  async patchProjectRef(
+    pid: string,
+    rid: string,
+    patch: { label?: string; note?: string; aspects?: string[]; use?: boolean },
+  ): Promise<CharacterRef> {
+    const { data } = await this.call<CharacterRef | { ref: CharacterRef }>({
+      method: 'PATCH',
+      path: `/api/projects/${encodeURIComponent(pid)}/refs/${encodeURIComponent(rid)}`,
+      body: patch,
+    });
+    return 'ref' in data && data.ref ? data.ref : (data as CharacterRef);
+  }
+
+  async reorderProjectRefs(pid: string, orderedIds: string[]): Promise<void> {
+    await this.call({
+      method: 'POST',
+      path: `/api/projects/${encodeURIComponent(pid)}/refs/reorder`,
+      body: { ordered_ids: orderedIds },
+    });
   }
 
   async lockRef(rid: string): Promise<unknown> {

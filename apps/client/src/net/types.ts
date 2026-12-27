@@ -58,6 +58,15 @@ export interface CharacterRef {
   thumb_url?: string;
   asset_id?: string;
   version?: number;
+  width?: number | null;
+  height?: number | null;
+  mime?: string;
+  bytes?: number;
+  sort_order?: number;
+  meta?: {
+    aspects?: string[];
+    use?: boolean;
+  };
   created_at?: number | string;
 }
 
@@ -118,6 +127,12 @@ export interface MasterStudioState {
   brief_rev?: number;
   ideation_rev?: number;
   project_rev?: number;
+  limits?: {
+    max_refs?: number;
+    max_ref_bytes?: number;
+    note_max?: number;
+    label_max?: number;
+  };
   brief?: {
     prompt?: string;
     style?: string;

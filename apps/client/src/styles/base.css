@@ -583,15 +583,29 @@ button:disabled {
   height: 54px;
   border-radius: 14px;
   overflow: hidden;
-  border: 1px solid #E3D8C9;
+  border: 1.2px solid #E3D8C9;
   background: var(--mat);
   flex-shrink: 0;
+  padding: 0;
+  display: block;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.s1-ref-thumb.pressing {
+  transform: scale(0.92);
+  border-color: var(--persimmon);
+  box-shadow: 0 0 0 3px rgba(240, 90, 55, 0.22);
 }
 
 .s1-ref-thumb img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  pointer-events: none;
+  -webkit-user-drag: none;
 }
 
 .s1-ref-thumb .mini-tag {
@@ -599,6 +613,9 @@ button:disabled {
   bottom: 2px;
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100% - 6px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: rgba(35, 31, 29, 0.72);
   color: #FFFFFF;
   font-size: 8.5px;
@@ -606,6 +623,295 @@ button:disabled {
   padding: 0 5px;
   border-radius: 4px;
   white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Reference Photo Action Sheet & Interactive Cropper */
+.ref-action-row {
+  width: 100%;
+  padding: 12px 13px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+.ref-action-row:active {
+  transform: scale(0.985);
+}
+
+.ref-action-row.danger {
+  background: var(--danger-soft);
+  border-color: var(--danger-ring);
+}
+
+.ref-action-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--persimmon-soft);
+  border: 1px solid var(--persimmon-ring);
+  color: var(--persimmon-deep);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ref-action-row.danger .ref-action-icon {
+  background: #FFFFFF;
+  border-color: var(--danger-ring);
+  color: var(--danger);
+}
+
+.ref-crop-sheet {
+  max-height: 92vh;
+}
+
+.ref-crop-stage {
+  position: relative;
+  width: 100%;
+  height: min(320px, 44vh);
+  min-height: 220px;
+  border-radius: 18px;
+  background: #1E1B18;
+  border: 1px solid #35302B;
+  padding: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+}
+
+.ref-crop-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #FBF8F3;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.ref-crop-image-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.ref-crop-canvas {
+  display: block;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.ref-crop-mask-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.ref-crop-mask-hole {
+  position: absolute;
+  box-shadow: 0 0 0 9999px rgba(18, 15, 13, 0.58);
+}
+
+.ref-crop-box {
+  position: absolute;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 0 0 1px rgba(35, 31, 29, 0.35);
+  cursor: move;
+  touch-action: none;
+}
+
+.ref-crop-grid-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.32);
+  pointer-events: none;
+}
+
+.ref-crop-grid-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.32);
+  pointer-events: none;
+}
+
+.ref-crop-corner {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  z-index: 4;
+}
+
+.ref-crop-corner-nw {
+  top: -14px;
+  left: -14px;
+  cursor: nwse-resize;
+}
+
+.ref-crop-corner-ne {
+  top: -14px;
+  right: -14px;
+  cursor: nesw-resize;
+}
+
+.ref-crop-corner-sw {
+  bottom: -14px;
+  left: -14px;
+  cursor: nesw-resize;
+}
+
+.ref-crop-corner-se {
+  bottom: -14px;
+  right: -14px;
+  cursor: nwse-resize;
+}
+
+.ref-crop-corner-vis {
+  width: 16px;
+  height: 16px;
+  display: block;
+  pointer-events: none;
+}
+
+.ref-crop-corner-nw .ref-crop-corner-vis {
+  border-top: 3.5px solid var(--persimmon);
+  border-left: 3.5px solid var(--persimmon);
+  border-top-left-radius: 3px;
+}
+
+.ref-crop-corner-ne .ref-crop-corner-vis {
+  border-top: 3.5px solid var(--persimmon);
+  border-right: 3.5px solid var(--persimmon);
+  border-top-right-radius: 3px;
+}
+
+.ref-crop-corner-sw .ref-crop-corner-vis {
+  border-bottom: 3.5px solid var(--persimmon);
+  border-left: 3.5px solid var(--persimmon);
+  border-bottom-left-radius: 3px;
+}
+
+.ref-crop-corner-se .ref-crop-corner-vis {
+  border-bottom: 3.5px solid var(--persimmon);
+  border-right: 3.5px solid var(--persimmon);
+  border-bottom-right-radius: 3px;
+}
+
+.ref-crop-edge {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  z-index: 3;
+}
+
+.ref-crop-edge-n {
+  top: -12px;
+  left: 20px;
+  right: 20px;
+  height: 24px;
+  cursor: ns-resize;
+}
+
+.ref-crop-edge-s {
+  bottom: -12px;
+  left: 20px;
+  right: 20px;
+  height: 24px;
+  cursor: ns-resize;
+}
+
+.ref-crop-edge-w {
+  left: -12px;
+  top: 20px;
+  bottom: 20px;
+  width: 24px;
+  cursor: ew-resize;
+}
+
+.ref-crop-edge-e {
+  right: -12px;
+  top: 20px;
+  bottom: 20px;
+  width: 24px;
+  cursor: ew-resize;
+}
+
+.ref-crop-edge-vis {
+  display: block;
+  background: #FFFFFF;
+  border-radius: 999px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.ref-crop-edge-n .ref-crop-edge-vis,
+.ref-crop-edge-s .ref-crop-edge-vis {
+  width: 26px;
+  height: 3.5px;
+}
+
+.ref-crop-edge-w .ref-crop-edge-vis,
+.ref-crop-edge-e .ref-crop-edge-vis {
+  width: 3.5px;
+  height: 26px;
+}
+
+.ref-crop-dim-pill {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(24, 21, 19, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #FBF8F3;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.ref-crop-toolbar {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ref-crop-presets {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.ref-crop-tools-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .s1-palette-box {

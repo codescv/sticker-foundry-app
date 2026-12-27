@@ -1,6 +1,6 @@
 {
   "name": "@sticker-foundry/client",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "type": "module",
   "description": "Sticker Foundry Mobile client: React 19 + Vite 6 + Zustand 5, packaged with Capacitor 8 for Android.",
