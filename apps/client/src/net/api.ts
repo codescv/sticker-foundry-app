@@ -1,12 +1,14 @@
 import type {
   AgentEmailThread,
   AlbumArtItem,
+  AlbumMeta,
   AlbumSummary,
   AlbumValidation,
   AtlasResponse,
   BatchSummary,
   BridgeConfig,
   CharacterRef,
+  DesignerProfile,
   EngineStatusResponse,
   ExportRecord,
   ForkRequestBody,
@@ -649,13 +651,95 @@ export class StudioApiClient {
     return Array.isArray(data) ? data : (data?.threads ?? []);
   }
 
-  // Screen 06 Export WeChat Release ZIP
+  // Screen 06 Export WeChat Release ZIP & Album Management
+  async getDesignerProfile(pid: string): Promise<DesignerProfile> {
+    const { data } = await this.call<DesignerProfile>({
+      method: 'GET',
+      path: `/api/projects/${encodeURIComponent(pid)}/designer`,
+    });
+    return data;
+  }
+
+  async updateDesignerProfile(
+    pid: string,
+    payload: { name: string; bio: string; rev?: number },
+  ): Promise<DesignerProfile> {
+    const { data } = await this.call<DesignerProfile>({
+      method: 'PUT',
+      path: `/api/projects/${encodeURIComponent(pid)}/designer`,
+      body: payload,
+    });
+    return data;
+  }
+
   async getAlbums(pid: string): Promise<AlbumSummary[]> {
     const { data } = await this.call<AlbumSummary[] | { albums: AlbumSummary[] }>({
       method: 'GET',
       path: `/api/projects/${encodeURIComponent(pid)}/albums`,
     });
     return Array.isArray(data) ? data : (data?.albums ?? []);
+  }
+
+  async createAlbum(
+    pid: string,
+    payload: { title: string; capacity: 16 | 24; meta?: AlbumMeta },
+  ): Promise<AlbumSummary> {
+    const { data } = await this.call<AlbumSummary | { album: AlbumSummary }>({
+      method: 'POST',
+      path: `/api/projects/${encodeURIComponent(pid)}/albums`,
+      body: payload,
+    });
+    return 'album' in data && data.album ? data.album : (data as AlbumSummary);
+  }
+
+  async patchAlbum(
+    aid: string,
+    payload: { rev?: number; title?: string; capacity?: 16 | 24; meta?: AlbumMeta },
+  ): Promise<AlbumSummary> {
+    const { data } = await this.call<AlbumSummary | { album: AlbumSummary }>({
+      method: 'PATCH',
+      path: `/api/albums/${encodeURIComponent(aid)}`,
+      body: payload,
+    });
+    return 'album' in data && data.album ? data.album : (data as AlbumSummary);
+  }
+
+  async updateAlbumItems(
+    aid: string,
+    payload: { rev?: number; items: Array<{ position: number; slot_id: string }> },
+  ): Promise<{ album_id?: string; rev?: number; items?: Array<{ position: number; slot_id: string }> }> {
+    const { data } = await this.call<{
+      album_id?: string;
+      rev?: number;
+      items?: Array<{ position: number; slot_id: string }>;
+    }>({
+      method: 'PUT',
+      path: `/api/albums/${encodeURIComponent(aid)}/items`,
+      body: payload,
+    });
+    return data;
+  }
+
+  async copywriteAlbum(aid: string): Promise<{ job_id?: string }> {
+    const { data } = await this.call<{ job_id?: string }>({
+      method: 'POST',
+      path: `/api/albums/${encodeURIComponent(aid)}/copywrite`,
+      headers: { 'idempotency-key': newIdempotencyKey() },
+      body: {},
+    });
+    return data;
+  }
+
+  async generateForeignNote(
+    aid: string,
+    polishLlm = false,
+  ): Promise<{ foreign_note?: string; job_id?: string; draft_note?: string }> {
+    const { data } = await this.call<{ foreign_note?: string; job_id?: string; draft_note?: string }>({
+      method: 'POST',
+      path: `/api/albums/${encodeURIComponent(aid)}/foreign-note`,
+      body: { polish_llm: polishLlm },
+    });
+    return data;
   }
 
   async splitAlbums(pid: string): Promise<AlbumSummary[]> {
@@ -684,8 +768,8 @@ export class StudioApiClient {
     return data?.art ?? data?.items ?? [];
   }
 
-  async renderAlbumArt(aid: string, role: string): Promise<unknown> {
-    const { data } = await this.call({
+  async renderAlbumArt(aid: string, role: string): Promise<{ job_id?: string }> {
+    const { data } = await this.call<{ job_id?: string }>({
       method: 'POST',
       path: `/api/albums/${encodeURIComponent(aid)}/art/${encodeURIComponent(role)}/render`,
       body: {},

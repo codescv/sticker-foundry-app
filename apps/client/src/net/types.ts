@@ -341,23 +341,58 @@ export interface AgentEmailThread {
   preview_url?: string | null;
 }
 
+export interface AlbumMeta {
+  pack_name?: string;
+  one_line_intro?: string;
+  detail_intro?: string;
+  reward_prompt?: string;
+  reward_enabled?: boolean;
+  foreign_note?: string;
+  designer_name?: string;
+  designer_bio?: string;
+  [key: string]: unknown;
+}
+
+export interface AlbumItemDto {
+  position: number;
+  slot_id: string;
+  caption?: string;
+  meaning_word?: string;
+  ordinal?: number;
+}
+
 export interface AlbumSummary {
   id: string;
   project_id: string;
+  ordinal?: number;
   title?: string;
   name?: string;
   subtitle?: string;
   description?: string;
   slug?: string;
+  capacity?: 16 | 24 | number;
+  rev?: number;
+  meta?: AlbumMeta;
+  items?: AlbumItemDto[];
   slot_ids?: string[];
   item_count?: number;
   art?: AlbumArtItem[];
   updated_at?: number | string;
 }
 
+export interface DesignerProfile {
+  project_id: string;
+  name: string;
+  bio: string;
+  avatar_id?: string | null;
+  avatar_url?: string | null;
+  rev?: number;
+}
+
 export interface AlbumValidation {
   album_id: string;
-  ready: boolean;
+  ready?: boolean;
+  valid?: boolean;
   checks?: Array<{ id: string; ok: boolean; label: string }>;
   gifs_ok?: boolean;
   gifs_passed?: number;
@@ -367,8 +402,10 @@ export interface AlbumValidation {
   art_ready?: number;
   art_total?: number;
   meta_ok?: boolean;
-  errors?: string[];
-  warnings?: string[];
+  field_results?: Record<string, { ok?: boolean; errors?: Array<{ code?: string; message?: string }>; warnings?: unknown[] }>;
+  slot_results?: Array<{ slot_id?: string; position?: number; qa_exportable?: { ok?: boolean } }>;
+  errors?: Array<string | { field?: string; code?: string; message?: string }>;
+  warnings?: Array<string | { field?: string; code?: string; message?: string }>;
   issues?: string[];
 }
 

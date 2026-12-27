@@ -23,6 +23,13 @@ import {
   writeAppFeedbackEmail,
 } from '../src/net/appFeedback';
 import {
+  computeMetaValidationOk,
+  countReadyArtRoles,
+  getAlbumSlotIds,
+  normalizeCopywriteResult,
+  pickUnassignedSlots,
+} from '../src/net/albumHelpers';
+import {
   isBatchCompleted,
   isBoardBatch,
   resolveBatchStageIndex,
@@ -142,7 +149,63 @@ describe('Android APK updater helpers', () => {
     expect(res.apkSizeBytes).toBe(9876543);
     expect(res.apkUrl).toContain('github.com');
     expect(res.sha256SumsUrl).toContain('SHA256SUMS.txt');
-    expect(APP_VERSION).toBe('0.1.8');
+    expect(APP_VERSION).toBe('0.1.9');
+  });
+});
+
+describe('Export album manager & WeChat pack helpers', () => {
+  it('auto-picks unassigned slots by capacity prioritizing slots with champions', () => {
+    const slots = [
+      { id: 's1', caption: 'A', champion_id: 'c1' },
+      { id: 's2', caption: 'B', champion_id: 'c2' },
+      { id: 's3', caption: 'C' },
+      { id: 's4', caption: 'D', champion_id: 'c4' },
+      { id: 's5', caption: 'E' },
+    ];
+    const albums = [
+      { id: 'a1', project_id: 'p1', items: [{ position: 1, slot_id: 's1' }] },
+    ];
+    expect(getAlbumSlotIds(albums[0])).toEqual(['s1']);
+    // Unassigned ready slots first (s2, s4), then draft slots (s3) up to count=3
+    expect(pickUnassignedSlots(slots, albums, 3)).toEqual(['s2', 's4', 's3']);
+    // Respects existingIds exclusion
+    expect(pickUnassignedSlots(slots, albums, 2, ['s2'])).toEqual(['s4', 's3']);
+  });
+
+  it('normalizes copywrite alternatives and computes 6-role art & meta readiness', () => {
+    const parsed = normalizeCopywriteResult({
+      pack_name: ['团子日常', '团子日常', '软萌团子'],
+      one_line_intro: '软萌团子日常',
+      detail_intro: ['详情介绍文案'],
+      reward_prompt: ['请吃小鱼干'],
+    });
+    expect(parsed.pack_name).toEqual(['团子日常', '软萌团子']);
+    expect(parsed.one_line_intro).toEqual(['软萌团子日常']);
+    expect(parsed.reward_prompt).toEqual(['请吃小鱼干']);
+
+    expect(
+      countReadyArtRoles([
+        { role: 'banner', width: 750, height: 400, url: '/a.png' },
+        { role: 'cover', width: 240, height: 240, url: '/b.png' },
+        { role: 'icon', width: 50, height: 50, url: '/c.png' },
+        { role: 'reward_guide', width: 750, height: 560, url: '/d.png' },
+        { role: 'reward_thanks', width: 750, height: 750, url: '/e.png' },
+        { role: 'avatar', width: 200, height: 200, url: '/f.png' },
+      ]),
+    ).toBe(6);
+
+    expect(
+      computeMetaValidationOk(
+        { id: 'a1', project_id: 'p1', meta: { pack_name: '团子', one_line_intro: '简介' } },
+        { album_id: 'a1', field_results: { pack_name: { errors: [{ code: 'EMPTY' }] } } },
+      ),
+    ).toBe(false);
+    expect(
+      computeMetaValidationOk(
+        { id: 'a1', project_id: 'p1', meta: { pack_name: '团子', one_line_intro: '简介' } },
+        { album_id: 'a1', field_results: { pack_name: { errors: [] }, one_line_intro: { errors: [] } } },
+      ),
+    ).toBe(true);
   });
 });
 

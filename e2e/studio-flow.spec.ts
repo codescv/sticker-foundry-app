@@ -242,10 +242,33 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
     .poll(() => existsSync(stack.emailLogPath) && readFileSync(stack.emailLogPath, 'utf8').includes('Make eyes brighter'))
     .toBe(true);
 
-  // 7. Screen 06 Export WeChat Release ZIP + Enlarged Guide Art Feedback Modal
+  // 7. Screen 06 Export Album Manager + Auto-Pick Unassigned Create + 1-Click WeChat Art & Copy + Edit + ZIP
   await page.getByTestId('tab-export').click();
   await expect(page.getByTestId('screen-export')).toBeVisible();
+  await expect(page.getByTestId('auto-split-albums-btn')).toHaveCount(0);
   await expect(page.getByTestId('readiness-checklist')).toBeVisible();
+
+  // Create new album -> auto-selects unassigned slots (from earlier 3 ideated slots) -> creates & switches to it
+  await page.getByTestId('create-album-btn').click();
+  await expect(page.getByTestId('create-album-modal')).toBeVisible();
+  await page.getByTestId('create-album-title-input').fill('Mochi Vol.2');
+  await page.getByTestId('create-album-cap-16').click();
+  await expect(page.getByTestId('create-album-autopick-summary')).toContainText('3/16');
+  await page.getByTestId('confirm-create-album-btn').click();
+  await expect(page.getByTestId('create-album-modal')).toBeHidden();
+
+  // Manage album stickers modal -> opens, toggles a sticker, saves cleanly
+  await page.getByTestId('manage-album-slots-btn').click();
+  await expect(page.getByTestId('album-slots-modal')).toBeVisible();
+  await page.locator('[data-testid^="album-slot-toggle-"]').first().click();
+  await page.getByTestId('save-album-slots-btn').click();
+  await expect(page.getByTestId('album-slots-modal')).toBeHidden();
+
+  // One-click generate WeChat guide art + copy -> auto-fills & saves compliant copy + renders 6 art tiles
+  await page.getByTestId('generate-wechat-pack-btn').click();
+  await expect(page.getByTestId('copy-pack-name-input')).toHaveValue('团子日常');
+  await page.getByTestId('copy-one-line-input').fill('软萌团子欢乐日常');
+  await page.getByTestId('save-album-copy-btn').click();
 
   await page.getByTestId('art-tile-banner').click();
   await expect(page.getByTestId('art-preview-modal')).toBeVisible();

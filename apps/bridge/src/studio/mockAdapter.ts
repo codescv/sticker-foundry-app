@@ -149,6 +149,9 @@ interface MockAlbum {
   title: string;
   subtitle: string;
   description: string;
+  capacity: 16 | 24;
+  rev: number;
+  meta: Record<string, unknown>;
   slot_ids: string[];
   art: Array<{
     role: 'banner' | 'cover' | 'icon' | 'reward_guide' | 'reward_thanks' | 'avatar';
@@ -160,6 +163,14 @@ interface MockAlbum {
   }>;
   created_at: number;
   updated_at: number;
+}
+
+interface MockDesignerProfile {
+  project_id: string;
+  name: string;
+  bio: string;
+  avatar_id: string | null;
+  rev: number;
 }
 
 interface MockExport {
@@ -511,6 +522,14 @@ export function createMockStudioAdapter(): MockStudioAdapter {
   const batches = new Map<string, MockBatch>();
   const jobs = new Map<string, MockJob>();
   const albums = new Map<string, MockAlbum>();
+  const designerProfiles = new Map<string, MockDesignerProfile>();
+  designerProfiles.set(projectId, {
+    project_id: projectId,
+    name: 'Mochi Studio',
+    bio: 'Warm paper-craft animated stickers for daily chats',
+    avatar_id: null,
+    rev: 1,
+  });
   const exportsMap = new Map<string, MockExport>();
   const pkMatches = new Map<string, MockPkMatch>();
 
@@ -771,6 +790,17 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     title: 'Mochi Cat Vol.1',
     subtitle: 'Daily cute vibes',
     description: 'Warm handmade paper-craft mochi cat stickers for daily chats.',
+    capacity: 16,
+    rev: 1,
+    meta: {
+      pack_name: 'MochiCat',
+      one_line_intro: 'Daily cute mochi cat',
+      detail_intro: 'Warm handmade paper-craft mochi cat stickers for daily chats.',
+      reward_prompt: 'Buy Mochi a treat',
+      foreign_note: '',
+      designer_name: 'Mochi Studio',
+      designer_bio: 'Warm paper-craft animated stickers for daily chats',
+    },
     slot_ids: ['slot_01', 'slot_02', 'slot_03', 'slot_04'],
     art: (Object.entries(fx.staticArt) as Array<[MockAlbum['art'][number]['role'], MockAssetFixture]>).map(
       ([role, a]) => ({
@@ -877,7 +907,11 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     title: a.title,
     subtitle: a.subtitle,
     description: a.description,
+    capacity: a.capacity,
+    rev: a.rev,
+    meta: a.meta,
     slot_ids: a.slot_ids,
+    item_count: a.slot_ids.length,
     items: a.slot_ids.map((sid, idx) => ({
       position: idx + 1,
       slot_id: sid,
@@ -1969,6 +2003,29 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     }
 
     // ── 06 Export ZIP & Albums ──
+    if ((m = /^\/api\/projects\/([^/]+)\/designer$/.exec(pathname))) {
+      const p = projects.get(m[1]);
+      if (!p) return err(404, 'NOT_FOUND', `Project not found: ${m[1]}`);
+      const cur = designerProfiles.get(p.id) ?? {
+        project_id: p.id,
+        name: '',
+        bio: '',
+        avatar_id: null,
+        rev: 0,
+      };
+      if (method === 'GET') return ok(cur);
+      if (method === 'PUT') {
+        const next: MockDesignerProfile = {
+          ...cur,
+          name: b.name !== undefined ? String(b.name) : cur.name,
+          bio: b.bio !== undefined ? String(b.bio) : cur.bio,
+          rev: cur.rev + 1,
+        };
+        designerProfiles.set(p.id, next);
+        return ok(next);
+      }
+    }
+
     if ((m = /^\/api\/projects\/([^/]+)\/albums$/.exec(pathname))) {
       const p = projects.get(m[1]);
       if (!p) return err(404, 'NOT_FOUND', `Project not found: ${m[1]}`);
@@ -1979,6 +2036,7 @@ export function createMockStudioAdapter(): MockStudioAdapter {
         return ok({ albums: pAlbums, reserve_pool: reserve });
       }
       if (method === 'POST') {
+        const cap = Number(b.capacity) === 16 ? 16 : 24;
         const aid = `alb_${ulid().slice(-6).toLowerCase()}`;
         const created: MockAlbum = {
           id: aid,
@@ -1986,8 +2044,11 @@ export function createMockStudioAdapter(): MockStudioAdapter {
           title: String(b.title || `${p.name} Album`),
           subtitle: String(b.subtitle || ''),
           description: String(b.description || ''),
+          capacity: cap,
+          rev: 1,
+          meta: b.meta && typeof b.meta === 'object' ? { ...(b.meta as Record<string, unknown>) } : {},
           slot_ids: Array.isArray(b.slot_ids) ? b.slot_ids.map(String) : [],
-          art: albums.get('alb_01')!.art,
+          art: [],
           created_at: Date.now(),
           updated_at: Date.now(),
         };
@@ -2010,6 +2071,17 @@ export function createMockStudioAdapter(): MockStudioAdapter {
         if (b.title !== undefined) a.title = String(b.title);
         if (b.subtitle !== undefined) a.subtitle = String(b.subtitle);
         if (b.description !== undefined) a.description = String(b.description);
+        if (b.capacity !== undefined) {
+          const nextCap = Number(b.capacity) === 16 ? 16 : 24;
+          if (a.slot_ids.length > nextCap) {
+            return err(409, 'ALBUM_OVER_CAPACITY', 'Album exceeds new capacity');
+          }
+          a.capacity = nextCap;
+        }
+        if (b.meta && typeof b.meta === 'object') {
+          a.meta = { ...a.meta, ...(b.meta as Record<string, unknown>) };
+        }
+        a.rev += 1;
         a.updated_at = Date.now();
         return ok(formatAlbum(a));
       }
@@ -2018,23 +2090,87 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     if ((m = /^\/api\/albums\/([^/]+)\/items$/.exec(pathname)) && method === 'PUT') {
       const a = albums.get(m[1]);
       if (!a) return err(404, 'NOT_FOUND', `Album not found: ${m[1]}`);
-      if (Array.isArray(b.slot_ids)) a.slot_ids = b.slot_ids.map(String);
+      let nextSlotIds: string[] = a.slot_ids;
+      if (Array.isArray(b.items)) {
+        nextSlotIds = [...(b.items as Array<{ position?: number; slot_id?: string }>)]
+          .sort((x, y) => (Number(x.position) || 0) - (Number(y.position) || 0))
+          .map((it) => String(it.slot_id || ''))
+          .filter(Boolean);
+      } else if (Array.isArray(b.slot_ids)) {
+        nextSlotIds = b.slot_ids.map(String);
+      }
+      if (nextSlotIds.length > a.capacity) {
+        return err(409, 'ALBUM_OVER_CAPACITY', 'Items exceed album capacity');
+      }
+      // Mirror real Studio: move assigned slots out of other albums.
+      const assignedSet = new Set(nextSlotIds);
+      for (const other of albums.values()) {
+        if (other.id !== a.id) {
+          other.slot_ids = other.slot_ids.filter((sid) => !assignedSet.has(sid));
+        }
+      }
+      a.slot_ids = nextSlotIds;
+      a.rev += 1;
       a.updated_at = Date.now();
-      return ok(formatAlbum(a));
+      return ok({
+        album_id: a.id,
+        rev: a.rev,
+        items: a.slot_ids.map((sid, idx) => ({ position: idx + 1, slot_id: sid })),
+      });
+    }
+
+    if ((m = /^\/api\/albums\/([^/]+)\/copywrite$/.exec(pathname)) && method === 'POST') {
+      const a = albums.get(m[1]);
+      if (!a) return err(404, 'NOT_FOUND', `Album not found: ${m[1]}`);
+      const jobId = newId('job');
+      const result = {
+        pack_name: ['团子日常', '软萌团子'],
+        one_line_intro: ['软萌团子陪你开心聊天', '每日治愈团子动图'],
+        detail_intro: ['手作暖白纸艺风团子猫日常动态表情，收录早安问候、收到加油与可爱摇摆，陪你元气畅聊每一天！'],
+        reward_prompt: ['请团子吃一颗小鱼干吧', '投喂团子小零食'],
+      };
+      jobs.set(jobId, {
+        id: jobId,
+        project_id: a.project_id,
+        batch_id: null,
+        slot_id: null,
+        candidate_id: null,
+        kind: 'copywrite',
+        lane: 'llm',
+        state: 'succeeded',
+        progress: 1,
+        result,
+        created_at: Date.now(),
+        updated_at: Date.now(),
+      });
+      pushEvent('job.succeeded', a.project_id, jobId, { job_id: jobId, kind: 'copywrite', album_id: a.id });
+      return ok({ job_id: jobId }, 202);
+    }
+
+    if ((m = /^\/api\/albums\/([^/]+)\/foreign-note$/.exec(pathname)) && method === 'POST') {
+      const a = albums.get(m[1]);
+      if (!a) return err(404, 'NOT_FOUND', `Album not found: ${m[1]}`);
+      return ok({ foreign_note: '' });
     }
 
     if ((m = /^\/api\/albums\/([^/]+)\/validation$/.exec(pathname)) && method === 'GET') {
       const a = albums.get(m[1]);
       if (!a) return err(404, 'NOT_FOUND', `Album not found: ${m[1]}`);
       const readyCount = a.slot_ids.filter((sid) => Boolean(slots.get(sid)?.champion_id)).length;
+      const hasCopy = Boolean(
+        String(a.meta.pack_name || '').trim() && String(a.meta.one_line_intro || '').trim(),
+      );
       return ok({
         album_id: a.id,
-        ready: readyCount > 0 && a.art.length === 6,
-        checks: [
-          { id: 'stickers_ready', ok: readyCount > 0, label: `${readyCount}/${a.slot_ids.length} stickers ready` },
-          { id: 'static_art', ok: a.art.length === 6, label: `${a.art.length}/6 static artworks rendered` },
-          { id: 'metadata', ok: a.title.length > 0, label: 'Album title & metadata valid' },
-        ],
+        ready: readyCount > 0 && a.art.length === 6 && hasCopy,
+        valid: readyCount > 0 && a.art.length === 6 && hasCopy,
+        gifs_ok: readyCount > 0,
+        gifs_passed: readyCount,
+        gifs_total: a.capacity,
+        art_ok: a.art.length === 6,
+        art_ready: a.art.length,
+        art_total: 6,
+        meta_ok: hasCopy,
         errors: [],
         warnings: [],
       });
@@ -2049,8 +2185,32 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     if ((m = /^\/api\/albums\/([^/]+)\/art\/([^/]+)\/render$/.exec(pathname)) && method === 'POST') {
       const a = albums.get(m[1]);
       if (!a) return err(404, 'NOT_FOUND', `Album not found: ${m[1]}`);
+      const role = m[2];
+      const allArt = albums.get('alb_01')?.art ?? [];
+      if (role === 'all') {
+        a.art = [...allArt];
+      } else {
+        const match = allArt.find((ar) => ar.role === role);
+        if (match && !a.art.some((ar) => ar.role === role)) {
+          a.art = [...a.art, match];
+        }
+      }
       const jobId = newId('job');
-      pushEvent('job.succeeded', a.project_id, jobId, { job_id: jobId, kind: 'static_art', album_id: a.id, role: m[2] });
+      jobs.set(jobId, {
+        id: jobId,
+        project_id: a.project_id,
+        batch_id: null,
+        slot_id: null,
+        candidate_id: null,
+        kind: 'static_art',
+        lane: 'cpu',
+        state: 'succeeded',
+        progress: 1,
+        result: { album_id: a.id, role },
+        created_at: Date.now(),
+        updated_at: Date.now(),
+      });
+      pushEvent('job.succeeded', a.project_id, jobId, { job_id: jobId, kind: 'static_art', album_id: a.id, role });
       return ok({ job_id: jobId }, 202);
     }
 

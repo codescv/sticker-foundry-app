@@ -139,6 +139,8 @@ export const ALLOWLIST: readonly AllowlistEntry[] = Object.freeze([
   compile('POST', '/api/projects/:pid/agent-handoff-brief', { surface: 'studio', hydrationPolicy: 'none' }),
 
   // ── 06 Export ZIP & Publishing ──
+  compile('GET', '/api/projects/:pid/designer', { surface: 'studio', hydrationPolicy: 'all' }),
+  compile('PUT', '/api/projects/:pid/designer', { surface: 'studio', hydrationPolicy: 'none' }),
   compile('GET', '/api/projects/:pid/albums', { surface: 'studio', hydrationPolicy: 'all' }),
   compile('POST', '/api/projects/:pid/albums', { surface: 'studio', hydrationPolicy: 'all' }),
   compile('POST', '/api/projects/:pid/albums/split', { surface: 'studio', hydrationPolicy: 'all' }),
@@ -146,6 +148,8 @@ export const ALLOWLIST: readonly AllowlistEntry[] = Object.freeze([
   compile('PATCH', '/api/albums/:aid', { surface: 'studio', hydrationPolicy: 'all' }),
   compile('PUT', '/api/albums/:aid/items', { surface: 'studio', hydrationPolicy: 'all' }),
   compile('GET', '/api/albums/:aid/validation', { surface: 'studio', hydrationPolicy: 'none' }),
+  compile('POST', '/api/albums/:aid/copywrite', { surface: 'studio', hydrationPolicy: 'none' }),
+  compile('POST', '/api/albums/:aid/foreign-note', { surface: 'studio', hydrationPolicy: 'none' }),
   compile('GET', '/api/albums/:aid/art', { surface: 'studio', hydrationPolicy: 'all' }),
   compile('POST', '/api/albums/:aid/art/:role/render', { surface: 'studio', hydrationPolicy: 'none' }),
   compile('GET', '/api/albums/:aid/guide.md', { surface: 'studio', hydrationPolicy: 'none' }),

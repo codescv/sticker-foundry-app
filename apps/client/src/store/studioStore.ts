@@ -6,6 +6,7 @@ import type {
   AlbumSummary,
   AlbumValidation,
   BatchSummary,
+  DesignerProfile,
   ExportRecord,
   MasterStudioState,
   ProjectSummary,
@@ -27,6 +28,7 @@ interface StudioState {
   activeAlbumId: string | null;
   albumValidation: AlbumValidation | null;
   albumArt: AlbumArtItem[];
+  designerProfile: DesignerProfile | null;
   exports: ExportRecord[];
   dismissedNotices: string[];
 
@@ -80,6 +82,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   activeAlbumId: null,
   albumValidation: null,
   albumArt: [],
+  designerProfile: null,
   exports: [],
   dismissedNotices: [],
 
@@ -136,6 +139,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeAlbumId: null,
       albumValidation: null,
       albumArt: [],
+      designerProfile: null,
       exports: [],
     });
     await appPrefs.set(PREF_KEYS.ACTIVE_PROJECT_ID, pid);
@@ -147,13 +151,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!pid) return;
     const api = getRuntime().api;
 
-    const [masterStudio, slots, batches, threads, albums, exports] = await Promise.all([
+    const [masterStudio, slots, batches, threads, albums, exports, designerProfile] = await Promise.all([
       api.getMasterStudio(pid).catch(() => null),
       api.getSlots(pid).catch(() => [] as StickerSlot[]),
       api.getBatches(pid).catch(() => [] as BatchSummary[]),
       api.getAgentThreads(pid).catch(() => [] as AgentEmailThread[]),
       api.getAlbums(pid).catch(() => [] as AlbumSummary[]),
       api.getExports(pid).catch(() => [] as ExportRecord[]),
+      api.getDesignerProfile(pid).catch(() => null),
     ]);
 
     if (get().activeProjectId && get().activeProjectId !== pid) return;
@@ -171,6 +176,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       threads,
       albums,
       activeAlbumId,
+      designerProfile,
       exports,
     });
 
@@ -429,6 +435,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeAlbumId: null,
       albumValidation: null,
       albumArt: [],
+      designerProfile: null,
       exports: [],
     });
   },
