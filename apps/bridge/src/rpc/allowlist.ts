@@ -130,9 +130,10 @@ export const ALLOWLIST: readonly AllowlistEntry[] = Object.freeze([
   compile('POST', '/api/slots/:sid/promote', { surface: 'studio', hydrationPolicy: 'none' }),
   compile('POST', '/api/candidates/:cid/reject', { surface: 'studio', hydrationPolicy: 'none' }),
 
-  // ── 05 Email Feedback ──
+  // ── 05 Email Feedback & Comments ──
   compile('GET', '/api/slots/:sid/comments', { surface: 'studio', hydrationPolicy: 'none' }),
   compile('POST', '/api/slots/:sid/comments', { surface: 'studio', hydrationPolicy: 'none' }),
+  compile('DELETE', '/api/comments/:id', { surface: 'studio', hydrationPolicy: 'none' }),
   compile('POST', '/api/projects/:pid/comments/mark-in-progress', { surface: 'studio', hydrationPolicy: 'none' }),
   compile('POST', '/api/projects/:pid/agent-handoff-brief', { surface: 'studio', hydrationPolicy: 'none' }),
 

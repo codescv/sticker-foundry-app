@@ -1,7 +1,7 @@
 {
   "name": "sticker-foundry-app",
   "private": true,
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Sticker Foundry Mobile — Capacitor Android client, Cloud Run relay, and passive host bridge.",
   "license": "MIT",
   "type": "module",

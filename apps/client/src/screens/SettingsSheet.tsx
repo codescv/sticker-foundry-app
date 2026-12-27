@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react';
 import { AppFeedbackCard } from '../components/AppFeedbackCard';
 import { Icon } from '../components/Icons';
 import { LOCALE_LABELS, SUPPORTED_LOCALES } from '../i18n';
-import { errorText } from '../i18n/errors';
-import { isValidEmail } from '../native/feedback';
 import { resetOtaToBundled, syncOtaInBackground } from '../native/ota';
 import { getPlatform, isNative } from '../native/platform';
 import {
@@ -15,7 +13,6 @@ import {
   onApkInstallResumed,
 } from '../native/updater';
 import { useAuthStore } from '../store/authStore';
-import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
 import { useT, useUiStore } from '../store/uiStore';
 
@@ -36,20 +33,10 @@ export function SettingsSheet() {
   const deviceId = useAuthStore((s) => s.deviceId);
   const connectionState = useAuthStore((s) => s.connectionState);
   const runnerAlive = useAuthStore((s) => s.runnerAlive);
-  const agentEmail = useAuthStore((s) => s.agentEmail);
-  const emailRelayEnabled = useAuthStore((s) => s.emailRelayEnabled);
   const otaStatus = useAuthStore((s) => s.otaStatus);
-  const saveAgentEmail = useAuthStore((s) => s.saveAgentEmail);
   const unpair = useAuthStore((s) => s.unpair);
   const refreshOtaStatus = useAuthStore((s) => s.refreshOtaStatus);
 
-  const projects = useStudioStore((s) => s.projects);
-  const activeProjectId = useStudioStore((s) => s.activeProjectId);
-  const bootstrap = useStudioStore((s) => s.bootstrap);
-  const activeProject = projects.find((p) => p.id === activeProjectId);
-  const autopilot = activeProject?.settings?.autopilot === 'full' ? 'full' : 'gate_keyframes';
-
-  const [emailInput, setEmailInput] = useState(agentEmail);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
   const [downloadPercent, setDownloadPercent] = useState<number | null>(null);
@@ -65,10 +52,6 @@ export function SettingsSheet() {
   const installedApkVersion = otaStatus?.bundledVersion || APP_VERSION;
   const activeWebVersion = otaStatus?.activeVersion || installedApkVersion;
   const hasSeparateWebOta = Boolean(otaStatus?.isOtaActive && activeWebVersion !== installedApkVersion);
-
-  useEffect(() => {
-    setEmailInput(agentEmail);
-  }, [agentEmail]);
 
   useEffect(() => {
     void refreshOtaStatus();
@@ -103,28 +86,6 @@ export function SettingsSheet() {
       if (removeFn) void removeFn();
     };
   }, [isAndroid, t]);
-
-  const handleSaveEmail = async () => {
-    const trimmed = emailInput.trim();
-    if (trimmed && !isValidEmail(trimmed)) {
-      showToast(t('settingsAgentEmailPlaceholder'), 'danger');
-      return;
-    }
-    await saveAgentEmail(trimmed);
-    showToast(t('settingsAgentEmailSaved'), 'mint');
-  };
-
-  const handleAutopilotChange = async (mode: 'gate_keyframes' | 'full') => {
-    if (!activeProjectId) return;
-    try {
-      await getRuntime().api.patchProject(activeProjectId, {
-        settings: { ...(activeProject?.settings ?? {}), autopilot: mode },
-      });
-      await bootstrap();
-    } catch (err) {
-      showToast(errorText(err, t), 'danger');
-    }
-  };
 
   const handleCheckUpdate = async () => {
     if (checkingUpdate || downloadingUpdate) return;
@@ -170,7 +131,6 @@ export function SettingsSheet() {
       return;
     }
 
-    // Newer GitHub Release exists. On non-Android Web or releases without an APK asset, open the release page.
     if (!isAndroid || !apkRes.apkUrl) {
       setDownloadedApk(null);
       setDownloadPercent(null);
@@ -231,8 +191,6 @@ export function SettingsSheet() {
     } catch (err) {
       setDownloadPercent(null);
       if (isPluginUnimplemented(err)) {
-        // Running a newer Web OTA bundle on an older native APK without StickerFoundryUpdater:
-        // open the GitHub Release page so the user can upgrade the native APK directly.
         if (typeof window !== 'undefined') {
           window.open(apkRes.releaseUrl, '_blank', 'noopener,noreferrer');
         }
@@ -320,64 +278,6 @@ export function SettingsSheet() {
             ))}
           </div>
         </div>
-
-        {/* Backend Agent Route Runtime Config */}
-        <div className="card" style={{ padding: 14 }}>
-          <div className="sec-row" style={{ marginBottom: 6 }}>
-            <span className="sec-label">
-              <Icon name="link" size={14} color="var(--persimmon)" />
-              {t('settingsAgentEmailTitle')}
-            </span>
-            <span className={emailRelayEnabled ? 'safe-pill' : 'warn-pill'}>
-              {emailRelayEnabled ? t('settingsEmailRelayReady') : t('settingsEmailRelayFallback')}
-            </span>
-          </div>
-          <p style={{ fontSize: 11.5, color: 'var(--taupe)', marginBottom: 10 }}>{t('settingsAgentEmailHint')}</p>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input
-              type="text"
-              className="sf-input"
-              placeholder={t('settingsAgentEmailPlaceholder')}
-              value={emailInput}
-              onChange={(e) => setEmailInput(e.target.value)}
-              data-testid="settings-agent-email-input"
-            />
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => void handleSaveEmail()}
-              data-testid="settings-agent-email-save"
-            >
-              {t('save')}
-            </button>
-          </div>
-        </div>
-
-        {/* Autopilot Mode */}
-        {activeProject && (
-          <div className="card" style={{ padding: 14 }}>
-            <div className="sec-label" style={{ marginBottom: 10 }}>
-              <Icon name="sliders" size={14} color="var(--persimmon)" />
-              {t('settingsAutopilotTitle')}
-            </div>
-            <div className="seg-toggle" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
-              <button
-                type="button"
-                className={`seg-opt${autopilot === 'gate_keyframes' ? ' active' : ''}`}
-                onClick={() => void handleAutopilotChange('gate_keyframes')}
-              >
-                {t('settingsAutopilotGate')}
-              </button>
-              <button
-                type="button"
-                className={`seg-opt${autopilot === 'full' ? ' active' : ''}`}
-                onClick={() => void handleAutopilotChange('full')}
-              >
-                {t('settingsAutopilotFull')}
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Relay Connection Status */}
         <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>

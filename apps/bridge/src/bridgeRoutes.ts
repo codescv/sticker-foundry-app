@@ -121,7 +121,8 @@ export function createBridgeRoutes(deps: BridgeRoutesDeps): BridgeRouteHandler {
         body: {
           ok: true,
           data: {
-            agent_email: deps.agentEmail ?? null,
+            // Host rear-Agent email is strictly internal to the bridge and never exposed to clients.
+            agent_email: null,
             email_relay_enabled: deps.emailSender.isEnabled,
             mode: deps.studio.mode,
             runner_alive: deps.isRunnerAlive(),

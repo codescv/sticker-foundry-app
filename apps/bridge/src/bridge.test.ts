@@ -662,10 +662,10 @@ describe('@sticker-foundry/bridge security & passive invariants', () => {
     expect(authOk.payload.engine_online).toBe(true);
     expect(authOk.payload.runner_alive).toBe(true);
 
-    // 2. Bridge config & sanitized bootstrap
+    // 2. Bridge config & sanitized bootstrap (host agent_email MUST stay hidden from clients)
     const cfg = await rpcCall(ws, { method: 'GET', path: '/api/bridge/config' });
     expect(cfg.status).toBe(200);
-    expect(cfg.body.data.agent_email).toBe('agent@example.com');
+    expect(cfg.body.data.agent_email).toBeNull();
     expect(cfg.body.data.email_relay_enabled).toBe(true);
 
     const boot = await rpcCall(ws, { method: 'GET', path: '/api/bootstrap' });
@@ -1070,5 +1070,42 @@ echo "---END---" >> "${logPath}"
     const replied = await reconcilePendingThreads(mock, threads);
     expect(replied.some((t) => t.scope === 'master' && Boolean(t.new_ref_id))).toBe(true);
     expect(replied.some((t) => t.scope === 'art' && t.art_role === 'banner')).toBe(true);
+
+    // 3. Consolidated batch_comments send across multiple slots + DELETE /api/comments/:id
+    const c1 = await mock.dispatch({
+      method: 'POST',
+      pathname: '/api/slots/slot_01/comments',
+      body: { text: 'Brighten smile on slot 1', chips: [] },
+    });
+    expect(c1.status).toBe(201);
+    const c2 = await mock.dispatch({
+      method: 'POST',
+      pathname: '/api/slots/slot_01/comments',
+      body: { text: 'Temporary comment to delete', chips: [] },
+    });
+    expect(c2.status).toBe(201);
+    const delRes = await mock.dispatch({
+      method: 'DELETE',
+      pathname: `/api/comments/${(c2.body as any).data.id}`,
+    });
+    expect(delRes.status).toBe(200);
+
+    const batchRes = await sender.send('dev_test_01', {
+      project_id: mock.defaultProjectId,
+      scope: 'batch_comments',
+      slot_ids: ['slot_01', 'slot_02'],
+      comment_ids: [(c1.body as any).data.id, 'cmt_02_01'],
+      include_current_asset: true,
+    });
+    expect(batchRes.status).toBe(200);
+    const batchLog = fs.readFileSync(logPath, 'utf8');
+    expect(batchLog).toContain('Brighten smile on slot 1');
+    expect(batchLog).not.toContain('Temporary comment to delete');
+    // Verify sent comments were transitioned out of open state
+    const afterSlot1 = await mock.dispatch({ method: 'GET', pathname: '/api/slots/slot_01/comments' });
+    const openLeft = ((afterSlot1.body as any).data.comments as Array<{ status: string }>).filter(
+      (c) => c.status === 'open',
+    );
+    expect(openLeft).toHaveLength(0);
   });
 });

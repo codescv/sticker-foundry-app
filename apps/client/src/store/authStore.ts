@@ -1,10 +1,10 @@
 import { create } from 'zustand';
-import { getPlatform } from '../native/platform';
-import { secureStore, SECURE_KEYS } from '../native/secureStore';
-import { appPrefs, PREF_KEYS } from '../native/preferences';
 import { getOtaStatus, type OtaStatus } from '../native/ota';
-import { clearBlobCache } from '../net/blobCache';
+import { getPlatform } from '../native/platform';
+import { appPrefs, PREF_KEYS } from '../native/preferences';
+import { SECURE_KEYS, secureStore } from '../native/secureStore';
 import { httpRedeemPair } from '../net/api';
+import { clearBlobCache } from '../net/blobCache';
 import type { ConnectionState } from '../net/wsClient';
 import { getRuntime } from './runtime';
 
@@ -18,7 +18,6 @@ interface AuthState {
   connectionState: ConnectionState;
   runnerAlive: boolean;
   revokedNotice: boolean;
-  agentEmail: string;
   emailRelayEnabled: boolean;
   bridgeMode: 'passive' | 'mock';
   otaStatus: OtaStatus | null;
@@ -29,18 +28,17 @@ interface AuthState {
   setConnectionState: (state: ConnectionState) => void;
   setRunnerAlive: (alive: boolean) => void;
   applyBridgeConfig: (cfg: {
-    agent_email: string | null;
+    agent_email?: string | null;
     email_relay_enabled: boolean;
     mode: 'passive' | 'mock';
     runner_alive: boolean;
   }) => Promise<void>;
-  saveAgentEmail: (email: string) => Promise<void>;
   handleTokenRefreshed: (token: string, expiresAt: number) => Promise<void>;
   handleTokenRevoked: () => Promise<void>;
   refreshOtaStatus: () => Promise<void>;
 }
 
-export const useAuthStore = create<AuthState>((set, get) => ({
+export const useAuthStore = create<AuthState>((set) => ({
   booting: true,
   paired: false,
   relayOrigin: '',
@@ -50,18 +48,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   connectionState: 'disconnected',
   runnerAlive: true,
   revokedNotice: false,
-  agentEmail: '',
   emailRelayEnabled: false,
   bridgeMode: 'passive',
   otaStatus: null,
 
   async boot() {
-    const [token, deviceId, expRaw, relayOrigin, savedEmail, otaStatus] = await Promise.all([
+    const [token, deviceId, expRaw, relayOrigin, otaStatus] = await Promise.all([
       secureStore.get(SECURE_KEYS.DEVICE_TOKEN),
       secureStore.get(SECURE_KEYS.DEVICE_ID),
       secureStore.get(SECURE_KEYS.TOKEN_EXP),
       appPrefs.get(PREF_KEYS.RELAY_URL),
-      appPrefs.get(PREF_KEYS.AGENT_EMAIL),
       getOtaStatus(),
     ]);
 
@@ -75,7 +71,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       deviceId: deviceId ?? '',
       deviceToken: token ?? '',
       tokenExp: Number.isFinite(tokenExp) ? tokenExp : 0,
-      agentEmail: savedEmail ?? '',
       otaStatus,
       revokedNotice: false,
     });
@@ -141,27 +136,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   async applyBridgeConfig(cfg) {
-    const existingEmail = get().agentEmail.trim();
-    const nextEmail = existingEmail || (cfg.agent_email ?? '');
-    if (!existingEmail && cfg.agent_email) {
-      await appPrefs.set(PREF_KEYS.AGENT_EMAIL, cfg.agent_email);
-    }
     set({
-      agentEmail: nextEmail,
       emailRelayEnabled: Boolean(cfg.email_relay_enabled),
       bridgeMode: cfg.mode,
       runnerAlive: Boolean(cfg.runner_alive),
     });
-  },
-
-  async saveAgentEmail(email) {
-    const trimmed = email.trim();
-    if (trimmed) {
-      await appPrefs.set(PREF_KEYS.AGENT_EMAIL, trimmed);
-    } else {
-      await appPrefs.remove(PREF_KEYS.AGENT_EMAIL);
-    }
-    set({ agentEmail: trimmed });
   },
 
   async handleTokenRefreshed(token, expiresAt) {

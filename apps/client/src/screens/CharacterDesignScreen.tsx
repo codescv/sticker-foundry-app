@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
+import { SwipeDismissBanner } from '../components/SwipeDismissBanner';
 import { errorText } from '../i18n/errors';
 import { pickImages } from '../native/camera';
-import { isValidEmail } from '../native/feedback';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import { ApiError } from '../net/api';
 import { uploadReferencePhotoToProject } from '../net/mediaUpload';
@@ -13,18 +13,35 @@ import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
 import { useT, useUiStore } from '../store/uiStore';
 
-const STYLE_OPTIONS = [
-  { id: 'flat_outline', labelKey: 's1StyleFlat' as const },
-  { id: 'watercolor', labelKey: 's1StyleWatercolor' as const },
-  { id: 'vinyl_3d', labelKey: 's1Style3d' as const },
-];
-
 const ACTIVE_JOB_STATES = new Set(['waiting', 'queued', 'running', 'gated', 'needs_consent']);
+const TERMINAL_JOB_STATES = new Set(['succeeded', 'failed', 'cancelled', 'interrupted', 'blocked_safety']);
 
-interface NormalizedStyleOption {
+interface NormalizedThinkOption {
   id: string;
   title: string;
   description: string;
+}
+
+function normalizeConcepts(rawConcepts: unknown): NormalizedThinkOption[] {
+  if (!Array.isArray(rawConcepts)) return [];
+  const out: NormalizedThinkOption[] = [];
+  rawConcepts.forEach((c, idx) => {
+    if (typeof c === 'string') {
+      const trimmed = c.trim();
+      if (trimmed) out.push({ id: `ai_str_${idx}`, title: trimmed, description: '' });
+    } else if (c && typeof c === 'object') {
+      const obj = c as MasterIdeationConcept;
+      const title = (obj.title || obj.description || '').trim();
+      if (title) {
+        out.push({
+          id: obj.id || `ai_c_${idx}`,
+          title,
+          description: obj.title && obj.description ? obj.description.trim() : '',
+        });
+      }
+    }
+  });
+  return out.slice(0, 3);
 }
 
 function summarizeRun(run: MasterRunDto): { done: number; total: number; active: boolean; pct: number } {
@@ -56,6 +73,10 @@ function summarizeRun(run: MasterRunDto): { done: number; total: number; active:
   return { done, total, active, pct };
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export function CharacterDesignScreen() {
   const t = useT();
   const pushSubScreen = useUiStore((s) => s.pushSubScreen);
@@ -64,16 +85,17 @@ export function CharacterDesignScreen() {
 
   const relayOrigin = useAuthStore((s) => s.relayOrigin);
   const deviceToken = useAuthStore((s) => s.deviceToken);
-  const agentEmail = useAuthStore((s) => s.agentEmail);
   const connectionState = useAuthStore((s) => s.connectionState);
 
   const projects = useStudioStore((s) => s.projects);
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const masterStudio = useStudioStore((s) => s.masterStudio);
   const threads = useStudioStore((s) => s.threads);
+  const dismissedNotices = useStudioStore((s) => s.dismissedNotices);
   const refreshMasterOnly = useStudioStore((s) => s.refreshMasterOnly);
   const refreshThreads = useStudioStore((s) => s.refreshThreads);
   const removeMasterRefLocal = useStudioStore((s) => s.removeMasterRefLocal);
+  const dismissNotice = useStudioStore((s) => s.dismissNotice);
 
   const activeProject = projects.find((p) => p.id === activeProjectId);
   const refs = masterStudio?.refs ?? [];
@@ -92,38 +114,18 @@ export function CharacterDesignScreen() {
     candidates[0] ??
     null;
 
-  const initialStyle =
-    masterStudio?.ideation?.art_style?.name ||
-    masterStudio?.brief?.style ||
-    masterStudio?.style ||
-    'flat_outline';
-
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
-  const [selectedStyle, setSelectedStyle] = useState<string>(initialStyle);
-  const [customStyleInput, setCustomStyleInput] = useState<string>(
-    STYLE_OPTIONS.some((o) => o.id === initialStyle) ? '' : initialStyle,
-  );
   const [requirement, setRequirement] = useState('');
-  const [ideatingStyle, setIdeatingStyle] = useState(false);
-  const [generating, setGenerating] = useState(false);
+  const [thinkingAi, setThinkingAi] = useState(false);
+  const [thinkOptions, setThinkOptions] = useState<NormalizedThinkOption[]>([]);
+  const [thinkModalOpen, setThinkModalOpen] = useState(false);
+  const [submittingMode, setSubmittingMode] = useState<'modify' | 'regenerate' | null>(null);
   const [uploading, setUploading] = useState(false);
   const [locking, setLocking] = useState(false);
   const [confirmDeleteCandidate, setConfirmDeleteCandidate] = useState<CharacterRef | null>(null);
   const [deletingCandidateId, setDeletingCandidateId] = useState<string | null>(null);
-  const generateLockRef = useRef(false);
-
-  useEffect(() => {
-    const serverStyle =
-      masterStudio?.ideation?.art_style?.name ||
-      masterStudio?.brief?.style ||
-      masterStudio?.style;
-    if (serverStyle) {
-      setSelectedStyle(serverStyle);
-      if (!STYLE_OPTIONS.some((o) => o.id === serverStyle)) {
-        setCustomStyleInput(serverStyle);
-      }
-    }
-  }, [activeProjectId, masterStudio?.ideation?.art_style?.name, masterStudio?.brief?.style, masterStudio?.style]);
+  const submitLockRef = useRef(false);
+  const requirementRef = useRef<HTMLTextAreaElement | null>(null);
 
   const heroCandidate =
     candidates.find((c) => c.id === selectedCandidateId) ?? lockedMaster;
@@ -135,7 +137,7 @@ export function CharacterDesignScreen() {
         heroCandidate.is_master),
   );
 
-  // Only show extracted palette when real project/master palette data exists (never fake hardcoded swatches).
+  // Only show extracted palette when real project/master palette data exists.
   const realPalette = useMemo(() => {
     if (masterStudio?.palette && masterStudio.palette.length > 0) return masterStudio.palette;
     if (activeProject?.palette && activeProject.palette.length > 0) return activeProject.palette;
@@ -145,29 +147,6 @@ export function CharacterDesignScreen() {
     }
     return [];
   }, [masterStudio?.palette, activeProject?.palette, masterStudio?.ideation?.art_style?.palette_hex]);
-
-  // AI-generated style / concept options from masterStudio.ideation
-  const aiStyleOptions = useMemo<NormalizedStyleOption[]>(() => {
-    const out: NormalizedStyleOption[] = [];
-    const rawConcepts = masterStudio?.ideation?.concepts ?? [];
-    rawConcepts.forEach((c, idx) => {
-      if (typeof c === 'string') {
-        const trimmed = c.trim();
-        if (trimmed) out.push({ id: `ai_str_${idx}`, title: trimmed, description: '' });
-      } else if (c && typeof c === 'object') {
-        const obj = c as MasterIdeationConcept;
-        const title = (obj.title || obj.description || '').trim();
-        if (title) {
-          out.push({
-            id: obj.id || `ai_c_${idx}`,
-            title,
-            description: obj.title && obj.description ? obj.description : '',
-          });
-        }
-      }
-    });
-    return out;
-  }, [masterStudio?.ideation?.concepts]);
 
   // Character-tab live progress: active/recent Studio master runs + rear-Agent master threads
   const masterRuns = masterStudio?.runs ?? [];
@@ -183,43 +162,34 @@ export function CharacterDesignScreen() {
   );
   const pendingMasterThreads = masterThreads.filter((th) => th.status === 'pending');
   const latestMasterThread = masterThreads[0] ?? null;
-  const repliedCount = threads.filter((th) => th.status === 'replied').length;
 
-  const resolveEffectiveStyleLabel = (): string => {
-    const custom = customStyleInput.trim();
-    if (custom) return custom;
-    const preset = STYLE_OPTIONS.find((o) => o.id === selectedStyle);
-    return preset ? t(preset.labelKey) : selectedStyle;
-  };
+  const isStatusRunning = Boolean(
+    submittingMode ||
+      thinkingAi ||
+      activeRunSummary?.active ||
+      pendingMasterThreads.length > 0,
+  );
+  const masterNoticeKey = useMemo(() => {
+    const parts: string[] = [];
+    if (activeRun) parts.push(`run:${activeRun.id}:${activeRunSummary?.active ? 'a' : 'd'}`);
+    if (latestMasterThread) parts.push(`thr:${latestMasterThread.id}:${latestMasterThread.status}`);
+    return parts.length > 0 ? `master:${activeProjectId || ''}:${parts.join('|')}` : '';
+  }, [activeProjectId, activeRun, activeRunSummary?.active, latestMasterThread]);
 
-  const persistStyleToStudio = async (styleValue: string, extraText?: string) => {
-    if (!activeProjectId) return;
-    const briefRev = masterStudio?.brief_rev ?? 0;
-    const ideationRev = masterStudio?.ideation_rev ?? 0;
-    const prevBrief = masterStudio?.brief ?? {};
-    const prevIdeation = masterStudio?.ideation ?? {};
-    const prevArtStyle = prevIdeation.art_style ?? {};
-    try {
-      await getRuntime().api.updateMasterStudio(activeProjectId, {
-        brief_rev: briefRev,
-        ideation_rev: ideationRev,
-        brief: {
-          ...prevBrief,
-          style: styleValue,
-          ...(extraText !== undefined ? { extra: extraText } : {}),
-        },
-        ideation: {
-          ...prevIdeation,
-          art_style: {
-            ...prevArtStyle,
-            name: styleValue,
-          },
-          style_edited: true,
-        },
-      });
-      void refreshMasterOnly(activeProjectId);
-    } catch {
-      // Keep local selection even if studio rev update fails.
+  const hasStatusContent = Boolean(
+    isStatusRunning ||
+      (activeRunSummary && masterRuns.length > 0) ||
+      masterThreads.length > 0,
+  );
+  const showProgressCard = Boolean(
+    hasStatusContent && (isStatusRunning || !masterNoticeKey || !dismissedNotices.includes(masterNoticeKey)),
+  );
+
+  const handleDismissProgress = () => {
+    if (isStatusRunning) return;
+    if (masterNoticeKey) dismissNotice(masterNoticeKey);
+    if (activeProjectId && activeRun && !activeRunSummary?.active) {
+      void getRuntime().api.dismissMasterRun(activeProjectId, activeRun.id).catch(() => undefined);
     }
   };
 
@@ -247,42 +217,25 @@ export function CharacterDesignScreen() {
     }
   };
 
-  const handleStylePick = async (styleId: string) => {
+  const handleAiAutoThink = async () => {
+    if (!activeProjectId || thinkingAi) return;
     void hapticTap();
-    setSelectedStyle(styleId);
-    setCustomStyleInput('');
-    await persistStyleToStudio(styleId);
-  };
-
-  const handleAiStyleOptionPick = async (opt: NormalizedStyleOption) => {
-    void hapticTap();
-    const label = opt.description ? `${opt.title} — ${opt.description}` : opt.title;
-    setSelectedStyle(opt.title);
-    setCustomStyleInput(opt.title);
-    await persistStyleToStudio(label);
-  };
-
-  const handleAiIdeateStyles = async () => {
-    if (!activeProjectId || ideatingStyle) return;
-    void hapticTap();
-    setIdeatingStyle(true);
+    setThinkingAi(true);
     try {
       const api = getRuntime().api;
-      const styleText = customStyleInput.trim() || resolveEffectiveStyleLabel();
-      const extraText = [styleText, requirement.trim()].filter(Boolean).join(' / ');
-      // Fetch latest revisions first so quick style edits never collide with 409 STALE_REVISION.
       let currentMaster = await api.getMasterStudio(activeProjectId).catch(() => masterStudio);
+      const prevIdeationRev = currentMaster?.ideation_rev ?? 0;
 
-      // Save user's custom style/requirement into brief first so Studio ideation has context.
-      if (extraText) {
+      // Give Studio context from the requirement textarea or project name so ideation always has input.
+      const seedExtra = requirement.trim() || currentMaster?.brief?.extra || activeProject?.name || '';
+      if (seedExtra) {
         try {
           await api.updateMasterStudio(activeProjectId, {
             brief_rev: currentMaster?.brief_rev ?? 0,
-            ideation_rev: currentMaster?.ideation_rev ?? 0,
+            ideation_rev: prevIdeationRev,
             brief: {
               ...(currentMaster?.brief ?? {}),
-              extra: extraText,
-              style: styleText,
+              extra: seedExtra,
             },
           });
           currentMaster = await api.getMasterStudio(activeProjectId);
@@ -291,52 +244,105 @@ export function CharacterDesignScreen() {
         }
       }
 
-      await api.ideateMasterStyles(activeProjectId, {
+      const startRev = currentMaster?.ideation_rev ?? prevIdeationRev;
+      const res = await api.ideateMasterStyles(activeProjectId, {
         brief_rev: currentMaster?.brief_rev ?? 0,
-        ideation_rev: currentMaster?.ideation_rev ?? 0,
+        ideation_rev: startRev,
         count: 3,
         mode: 'fresh',
       });
-      void hapticSuccess();
-      showToast(t('s1StyleAiDone'), 'mint');
+
+      let options = normalizeConcepts(res?.concepts);
+
+      // Real Studio queues an async `brainstorm` job (202 { job_id }) and writes to masterStudio.ideation.
+      if (options.length === 0 && res?.job_id) {
+        const deadline = Date.now() + 45_000;
+        while (Date.now() < deadline) {
+          await sleep(900);
+          const job = await api.getJob(res.job_id).catch(() => null);
+          if (job?.state === 'failed' || job?.state === 'cancelled' || job?.state === 'blocked_safety') {
+            throw new Error(job.error_message || 'Ideation failed');
+          }
+          const latest = await api.getMasterStudio(activeProjectId).catch(() => null);
+          const fromStudio = normalizeConcepts(latest?.ideation?.concepts);
+          const fromJob = normalizeConcepts((job?.result as { concepts?: unknown } | null)?.concepts);
+          if ((latest?.ideation_rev ?? 0) > startRev && fromStudio.length > 0) {
+            options = fromStudio;
+            break;
+          }
+          if (job && TERMINAL_JOB_STATES.has(job.state)) {
+            options = fromJob.length > 0 ? fromJob : fromStudio;
+            break;
+          }
+        }
+      }
+
       await refreshMasterOnly(activeProjectId);
+
+      if (options.length === 0) {
+        options = normalizeConcepts(useStudioStore.getState().masterStudio?.ideation?.concepts);
+      }
+      if (options.length === 0) {
+        showToast(t('errGeneric'), 'amber');
+        return;
+      }
+
+      void hapticSuccess();
+      setThinkOptions(options);
+      setThinkModalOpen(true);
     } catch (err) {
       if (err instanceof ApiError && err.code.toUpperCase() === 'STALE_REVISION') {
         await refreshMasterOnly(activeProjectId);
       }
       showToast(errorText(err, t), 'danger');
     } finally {
-      setIdeatingStyle(false);
+      setThinkingAi(false);
     }
   };
 
-  const handleGenerateCandidates = async () => {
-    if (!activeProjectId || generating || generateLockRef.current) return;
-    generateLockRef.current = true;
-    setGenerating(true);
-    try {
-      const styleLabel = resolveEffectiveStyleLabel();
-      const reqText = requirement.trim();
-      const combinedNote = reqText || `${t('s1RefsHint')} (${styleLabel})`;
+  const handlePickThinkOption = (opt: NormalizedThinkOption) => {
+    void hapticTap();
+    const filled = opt.description ? `${opt.title}：${opt.description}` : opt.title;
+    setRequirement(filled);
+    setThinkModalOpen(false);
+    showToast(t('s1AiThinkApplied'), 'mint');
+  };
 
+  const handleSubmitMaster = async (mode: 'modify' | 'regenerate') => {
+    if (!activeProjectId || submittingMode || submitLockRef.current) return;
+    const reqText = requirement.trim();
+    if (mode === 'modify') {
+      if (!heroCandidate) return;
+      if (!reqText) {
+        showToast(t('s1ModifyNeedNote'), 'amber');
+        requirementRef.current?.focus();
+        return;
+      }
+    }
+
+    submitLockRef.current = true;
+    setSubmittingMode(mode);
+    try {
       await getRuntime().api.sendAgentEmail({
         project_id: activeProjectId,
         scope: 'master',
-        style: styleLabel,
-        note: combinedNote,
-        ...(isValidEmail(agentEmail) ? { recipient: agentEmail.trim() } : {}),
+        ...(mode === 'modify' && heroCandidate ? { target_ref_id: heroCandidate.id } : {}),
+        note: reqText || t('s1RefsHint'),
         include_current_asset: true,
       });
 
       void hapticSuccess();
       setRequirement('');
-      showToast(t('s1GenerateSubmittedToast'), 'mint');
+      showToast(
+        mode === 'modify' ? t('s1ModifySubmittedToast') : t('s1GenerateSubmittedToast'),
+        'mint',
+      );
       await refreshThreads(activeProjectId);
     } catch (err) {
       showToast(errorText(err, t), 'danger');
     } finally {
-      generateLockRef.current = false;
-      setGenerating(false);
+      submitLockRef.current = false;
+      setSubmittingMode(null);
     }
   };
 
@@ -375,16 +381,9 @@ export function CharacterDesignScreen() {
     }
   };
 
-  const showProgressCard = Boolean(
-    generating ||
-      ideatingStyle ||
-      (activeRunSummary && (activeRunSummary.active || masterRuns.length > 0)) ||
-      masterThreads.length > 0,
-  );
-
   return (
     <div className="sf-scroll" data-testid="screen-character">
-      {/* Header */}
+      {/* Header: Project switcher + Settings only (no top-right agent button) */}
       <header className="app-header">
         <button
           type="button"
@@ -405,22 +404,6 @@ export function CharacterDesignScreen() {
           <button
             type="button"
             className="icon-btn"
-            aria-label={t('s5Title')}
-            data-testid="header-mail-btn"
-            onClick={() =>
-              pushSubScreen({
-                type: 'agent-email',
-                scope: 'master',
-                targetRefId: heroCandidate?.id,
-              })
-            }
-          >
-            <Icon name="sparkle" size={17} />
-            {repliedCount > 0 && <span className="badge-dot">{repliedCount}</span>}
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
             aria-label={t('settings')}
             data-testid="header-settings-btn"
             onClick={() => pushSubScreen({ type: 'settings' })}
@@ -430,9 +413,17 @@ export function CharacterDesignScreen() {
         </div>
       </header>
 
-      {/* Character Generation & Agent Progress Card */}
+      {/* Swipe-Dismissible Generation Status Notice */}
       {showProgressCard && (
-        <section className="s3-banner" style={{ marginBottom: 12 }} data-testid="master-progress-card">
+        <SwipeDismissBanner
+          canDismiss={!isStatusRunning}
+          onDismiss={handleDismissProgress}
+          dismissLabel={t('dismissNotice')}
+          swipeHint={t('swipeToDismissHint')}
+          style={{ marginBottom: 12 }}
+          testId="master-progress-card"
+          dismissBtnTestId="dismiss-master-progress-btn"
+        >
           <div className="sec-row">
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700 }}>
               <span
@@ -440,10 +431,7 @@ export function CharacterDesignScreen() {
                   width: 8,
                   height: 8,
                   borderRadius: '50%',
-                  background:
-                    generating || ideatingStyle || activeRunSummary?.active || pendingMasterThreads.length > 0
-                      ? 'var(--persimmon)'
-                      : 'var(--mint)',
+                  background: isStatusRunning ? 'var(--persimmon)' : 'var(--mint)',
                 }}
               />
               <span>{t('s1ProgressTitle')}</span>
@@ -457,13 +445,13 @@ export function CharacterDesignScreen() {
             )}
           </div>
 
-          {(activeRunSummary || generating || ideatingStyle) && (
+          {(activeRunSummary || submittingMode || thinkingAi) && (
             <div className="progress-track" style={{ marginTop: 8 }}>
               <div
                 className="progress-fill"
                 style={{
                   width: `${
-                    generating || ideatingStyle
+                    submittingMode || thinkingAi
                       ? 35
                       : activeRunSummary
                         ? Math.max(8, activeRunSummary.pct)
@@ -489,11 +477,11 @@ export function CharacterDesignScreen() {
               </span>
             </div>
           ) : null}
-        </section>
+        </SwipeDismissBanner>
       )}
 
-      {/* Reference Photo Upload Strip */}
-      <section className="card s1-ref-card">
+      {/* 1. Reference Photo Upload Strip */}
+      <section className="card s1-ref-card" data-testid="master-refs-section">
         <div className="sec-row">
           <span className="sec-label">
             {t('s1RefsTitle')} · <span className="num-font">{uploadedRefs.length}/4</span>
@@ -538,91 +526,66 @@ export function CharacterDesignScreen() {
         </div>
       </section>
 
-      {/* Style Direction: Presets + Custom Free Input + AI Generate & Select */}
-      <section style={{ marginTop: 12 }}>
-        <div className="sec-row">
-          <span className="sec-label">{t('s1StyleTitle')}</span>
-          <span className="sec-meta">{t('s1StyleHint')}</span>
+      {/* 2. Requirement Input + 3 Action Buttons (AI自动想 / 修改当前 / 重新生成) */}
+      <section className="card" style={{ marginTop: 12, padding: '12px 13px' }} data-testid="master-requirement-card">
+        <div className="sec-row" style={{ marginBottom: 7 }}>
+          <span className="sec-label">
+            <Icon name="sparkle" size={13} color="var(--persimmon)" />
+            <span>{t('s1RequirementTitle')}</span>
+          </span>
         </div>
-
-        <div className="s1-pills">
-          {STYLE_OPTIONS.map((opt) => {
-            const active = !customStyleInput.trim() && selectedStyle === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                className={`style-pill${active ? ' active' : ''}`}
-                data-testid={`style-pill-${opt.id}`}
-                onClick={() => void handleStylePick(opt.id)}
-              >
-                {active && <Icon name="check" size={13} strokeWidth={2.6} />}
-                <span>{t(opt.labelKey)}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div style={{ marginTop: 8, display: 'flex', gap: 7, alignItems: 'center' }}>
-          <input
-            type="text"
-            className="sf-input"
-            style={{ flex: 1, padding: '8px 11px', fontSize: 12.5 }}
-            placeholder={t('s1StyleCustomPlaceholder')}
-            value={customStyleInput}
-            onChange={(e) => {
-              setCustomStyleInput(e.target.value);
-              if (e.target.value.trim()) setSelectedStyle(e.target.value.trim());
-            }}
-            onBlur={() => {
-              if (customStyleInput.trim()) {
-                void persistStyleToStudio(customStyleInput.trim());
-              }
-            }}
-            data-testid="custom-style-input"
-          />
+        <textarea
+          ref={requirementRef}
+          className="sf-textarea"
+          style={{ minHeight: 74, fontSize: 13, padding: '9px 11px' }}
+          maxLength={2000}
+          placeholder={t('s1RequirementPlaceholder')}
+          value={requirement}
+          onChange={(e) => setRequirement(e.target.value)}
+          data-testid="master-requirement-input"
+        />
+        <div style={{ marginTop: 10, display: 'flex', gap: 7, flexWrap: 'wrap' }}>
           <button
             type="button"
             className="btn btn-ink btn-sm"
-            style={{ height: 38, flexShrink: 0 }}
-            disabled={ideatingStyle || !activeProjectId}
-            onClick={() => void handleAiIdeateStyles()}
-            data-testid="ai-ideate-style-btn"
+            style={{ flex: '1 1 auto', height: 40, fontSize: 12.5, padding: '0 10px' }}
+            disabled={thinkingAi || !activeProjectId}
+            onClick={() => void handleAiAutoThink()}
+            data-testid="ai-auto-think-btn"
           >
-            <Icon name="sparkle" size={13} color="#F78A68" />
-            <span>{ideatingStyle ? t('s1StyleAiLoading') : t('s1StyleAiBtn')}</span>
+            <Icon name={thinkingAi ? 'spinner' : 'sparkle'} size={13} color="#F78A68" />
+            <span>{thinkingAi ? t('s1AiThinkLoading') : t('s1AiThinkBtn')}</span>
+          </button>
+
+          {heroCandidate && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ flex: '1 1 auto', height: 40, fontSize: 12.5, padding: '0 10px' }}
+              disabled={Boolean(submittingMode) || !activeProjectId}
+              onClick={() => void handleSubmitMaster('modify')}
+              data-testid="modify-current-master-btn"
+            >
+              <Icon name={submittingMode === 'modify' ? 'spinner' : 'edit'} size={13} color="var(--persimmon)" />
+              <span>{submittingMode === 'modify' ? t('s1Generating') : t('s1ModifyCurrentBtn')}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            style={{ flex: '1 1 auto', height: 40, fontSize: 12.5, padding: '0 10px' }}
+            disabled={Boolean(submittingMode) || !activeProjectId}
+            onClick={() => void handleSubmitMaster('regenerate')}
+            data-testid="regenerate-master-btn"
+          >
+            <Icon name={submittingMode === 'regenerate' ? 'spinner' : 'refresh'} size={13} />
+            <span>{submittingMode === 'regenerate' ? t('s1Generating') : t('s1RegenerateBtn')}</span>
           </button>
         </div>
-
-        {aiStyleOptions.length > 0 && (
-          <div style={{ marginTop: 8 }}>
-            <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--taupe)', marginBottom: 5 }}>
-              {t('s1StyleAiOptionsTitle')}
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {aiStyleOptions.map((opt) => {
-                const isPicked =
-                  customStyleInput.trim() === opt.title || selectedStyle === opt.title;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className={`intent-chip${isPicked ? ' selected' : ''}`}
-                    style={{ textAlign: 'left', padding: '6px 10px', fontSize: 11.5 }}
-                    data-testid={`ai-style-option-${opt.id}`}
-                    onClick={() => void handleAiStyleOptionPick(opt)}
-                  >
-                    {isPicked && <Icon name="check" size={11} strokeWidth={2.8} />}
-                    <span>{opt.title}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </section>
 
-      {/* Locked Master Hero Card */}
+      {/* 3. Master Selection (Hero Card + Secondary Candidates) */}
       <section className="s1-hero-card" data-testid="master-hero-card">
         {heroCandidate ? (
           <>
@@ -716,7 +679,6 @@ export function CharacterDesignScreen() {
         )}
       </section>
 
-      {/* Secondary Candidate Compare Strip */}
       {altCandidates.length > 0 && (
         <section style={{ marginTop: 12 }}>
           <div className="sec-label" style={{ marginBottom: 6 }}>
@@ -800,56 +762,72 @@ export function CharacterDesignScreen() {
         </section>
       )}
 
-      {/* Requirement Input + Unified Backend Agent Generation CTA */}
-      <section className="card" style={{ marginTop: 14, padding: '11px 12px' }}>
-        <div className="sec-row" style={{ marginBottom: 7 }}>
-          <span className="sec-label">
-            <Icon name="sparkle" size={13} color="var(--persimmon)" />
-            <span>{t('s1RequirementTitle')}</span>
-          </span>
-        </div>
-        <textarea
-          className="sf-textarea"
-          style={{ minHeight: 62, fontSize: 12.5, padding: '8px 10px' }}
-          maxLength={2000}
-          placeholder={t('s1RequirementPlaceholder')}
-          value={requirement}
-          onChange={(e) => setRequirement(e.target.value)}
-          data-testid="master-requirement-input"
-        />
-        <div style={{ marginTop: 10, display: 'flex', gap: 9 }}>
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ flex: 1.05, fontSize: 13 }}
-            disabled={generating || !activeProjectId}
-            onClick={() => void handleGenerateCandidates()}
-            data-testid="generate-master-btn"
+      {/* AI Auto-Think 3-Option Picker Modal */}
+      {thinkModalOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('s1AiThinkModalTitle')}
+          onClick={() => setThinkModalOpen(false)}
+        >
+          <div
+            className="modal-sheet"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="ai-think-modal"
           >
-            <Icon name="send" size={15} />
-            <span>{generating ? t('s1Generating') : t('s1GenerateBtn')}</span>
-          </button>
-          {heroCandidate && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ flex: 1, fontSize: 12.2, padding: '0 10px' }}
-              disabled={!activeProjectId}
-              onClick={() =>
-                pushSubScreen({
-                  type: 'agent-email',
-                  scope: 'master',
-                  targetRefId: heroCandidate.id,
-                })
-              }
-              data-testid="email-refine-master-btn"
-            >
-              <Icon name="sparkle" size={15} color="var(--persimmon)" />
-              <span>{t('s1EmailRefineBtn')}</span>
-            </button>
-          )}
+            <div className="sec-row" style={{ marginBottom: 12 }}>
+              <span style={{ fontSize: 16, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                <Icon name="sparkle" size={16} color="var(--persimmon)" />
+                <span>{t('s1AiThinkModalTitle')}</span>
+              </span>
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={t('close')}
+                onClick={() => setThinkModalOpen(false)}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+            <p style={{ fontSize: 12, color: 'var(--taupe)', marginBottom: 12 }}>
+              {t('s1AiThinkModalHint')}
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+              {thinkOptions.map((opt, idx) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className="card"
+                  style={{
+                    padding: '12px 13px',
+                    textAlign: 'left',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                  data-testid={`ai-think-option-${idx}`}
+                  onClick={() => handlePickThinkOption(opt)}
+                >
+                  <div className="sec-row">
+                    <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--ink)' }}>
+                      {opt.title}
+                    </span>
+                    <span className="soft-pill num-font" style={{ fontSize: 10 }}>
+                      #{idx + 1}
+                    </span>
+                  </div>
+                  {opt.description && (
+                    <span style={{ fontSize: 12, color: 'var(--ink-2)', lineHeight: 1.5 }}>
+                      {opt.description}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
-      </section>
+      )}
 
       {/* In-app Delete Candidate Confirmation Modal */}
       {confirmDeleteCandidate && (

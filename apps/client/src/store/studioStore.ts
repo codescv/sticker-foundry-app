@@ -28,6 +28,7 @@ interface StudioState {
   albumValidation: AlbumValidation | null;
   albumArt: AlbumArtItem[];
   exports: ExportRecord[];
+  dismissedNotices: string[];
 
   bootstrap: () => Promise<void>;
   selectProject: (pid: string) => Promise<void>;
@@ -41,6 +42,8 @@ interface StudioState {
   removeSlotLocal: (slotId: string) => void;
   reorderSlotsLocal: (slotIds: string[]) => void;
   removeMasterRefLocal: (refId: string) => void;
+  adjustSlotOpenCommentsLocal: (slotId: string, delta: number) => void;
+  dismissNotice: (noticeKey: string) => void;
   handleSseEvent: (evt: SseEventMessage) => void;
   reset: () => void;
 }
@@ -78,16 +81,30 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   albumValidation: null,
   albumArt: [],
   exports: [],
+  dismissedNotices: [],
 
   async bootstrap() {
     const api = getRuntime().api;
     set({ loading: true });
     try {
-      const [bridgeCfg, projects, savedPid] = await Promise.all([
+      const [bridgeCfg, projects, savedPid, dismissedRaw] = await Promise.all([
         api.getBridgeConfig().catch(() => null),
         api.getProjects().catch(() => [] as ProjectSummary[]),
         appPrefs.get(PREF_KEYS.ACTIVE_PROJECT_ID),
+        appPrefs.get(PREF_KEYS.DISMISSED_NOTICES),
       ]);
+
+      let dismissedNotices: string[] = [];
+      if (dismissedRaw) {
+        try {
+          const parsed = JSON.parse(dismissedRaw);
+          if (Array.isArray(parsed)) {
+            dismissedNotices = parsed.filter((x): x is string => typeof x === 'string').slice(-60);
+          }
+        } catch {
+          dismissedNotices = [];
+        }
+      }
 
       if (bridgeCfg) {
         await useAuthStore.getState().applyBridgeConfig(bridgeCfg);
@@ -96,7 +113,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const activeProjectId =
         (savedPid && projects.some((p) => p.id === savedPid) ? savedPid : projects[0]?.id) ?? null;
 
-      set({ projects, activeProjectId });
+      set({ projects, activeProjectId, dismissedNotices });
 
       if (activeProjectId) {
         await appPrefs.set(PREF_KEYS.ACTIVE_PROJECT_ID, activeProjectId);
@@ -273,6 +290,26 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     });
   },
 
+  adjustSlotOpenCommentsLocal(slotId, delta) {
+    set((s) => ({
+      slots: s.slots.map((slot) =>
+        slot.id === slotId
+          ? { ...slot, open_comments: Math.max(0, (slot.open_comments ?? 0) + delta) }
+          : slot,
+      ),
+    }));
+  },
+
+  dismissNotice(noticeKey) {
+    if (!noticeKey) return;
+    set((s) => {
+      if (s.dismissedNotices.includes(noticeKey)) return s;
+      const next = [...s.dismissedNotices.slice(-59), noticeKey];
+      void appPrefs.set(PREF_KEYS.DISMISSED_NOTICES, JSON.stringify(next));
+      return { dismissedNotices: next };
+    });
+  },
+
   handleSseEvent(evt) {
     const activePid = get().activeProjectId;
     if (evt.project_id && activePid && evt.project_id !== activePid) return;
@@ -317,7 +354,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         break;
       }
 
-      case 'slot.updated': {
+      case 'slot.updated':
+      case 'comment.created':
+      case 'comment.updated':
+      case 'comment.deleted': {
         if (slotsRefreshTimer) clearTimeout(slotsRefreshTimer);
         slotsRefreshTimer = setTimeout(() => {
           slotsRefreshTimer = null;
@@ -328,6 +368,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
       case 'refs.updated':
       case 'master.studio_updated':
+      case 'master.ideation_ready':
       case 'master.run_started':
       case 'master.locked': {
         if (masterRefreshTimer) clearTimeout(masterRefreshTimer);

@@ -28,6 +28,7 @@ import {
   hasDistinctCaption,
   isTextlessSlot,
 } from '../src/net/slotLabels';
+import { dedupSlotProposals, normalizeSlotKey } from '../src/net/slotProposals';
 
 afterEach(() => {
   clearWebPrefs();
@@ -134,7 +135,31 @@ describe('Android APK updater helpers', () => {
     expect(res.apkSizeBytes).toBe(9876543);
     expect(res.apkUrl).toContain('github.com');
     expect(res.sha256SumsUrl).toContain('SHA256SUMS.txt');
-    expect(APP_VERSION).toBe('0.1.4');
+    expect(APP_VERSION).toBe('0.1.5');
+  });
+});
+
+describe('AI slot ideation deduplication', () => {
+  it('filters duplicates against existing meaning_word/caption and within the new batch', () => {
+    expect(normalizeSlotKey('  早安！ ')).toBe('早安');
+    const existing = [
+      { meaning_word: '收到', caption: '收到！' },
+      { meaning_word: '开心摇摆', caption: '' },
+    ];
+    const proposals = [
+      { meaning_word: '收到', caption: '收到', motion: 'Salute' }, // duplicate meaning_word
+      { meaning_word: '开心摇摆', caption: '摇摆', motion: 'Dance' }, // duplicate meaning_word
+      { meaning_word: '摸鱼', caption: '摸鱼中', concept: { motion: 'Peeking', start_desc: 'Start', end_edit: 'End' } },
+      { meaning_word: '摸鱼！', caption: '摸鱼中！', motion: 'Dup in batch' },
+      { meaning_word: '抱抱', caption: '抱抱', motion: 'Hug' },
+      { meaning_word: '贴贴', caption: '贴贴', motion: 'Cuddle' },
+    ];
+    const unique = dedupSlotProposals(proposals, existing, 2);
+    expect(unique).toHaveLength(2);
+    expect(unique[0].meaning_word).toBe('摸鱼');
+    expect(unique[0].concept.start_desc).toBe('Start');
+    expect(unique[0].concept.end_edit).toBe('End');
+    expect(unique[1].meaning_word).toBe('抱抱');
   });
 });
 

@@ -10,12 +10,14 @@ import type {
   EngineStatusResponse,
   ExportRecord,
   ForkRequestBody,
+  JobRecord,
   MasterStudioState,
   PairRedeemResponse,
   ProjectSummary,
   SignedDownloadResult,
   SignPutResponse,
   SlotCandidate,
+  SlotComment,
   StickerSlot,
 } from './types';
 import type { RelayWsClient, RpcRequestPayload } from './wsClient';
@@ -202,6 +204,22 @@ export class StudioApiClient {
     return data;
   }
 
+  async dismissMasterRun(pid: string, runId: string): Promise<void> {
+    await this.call({
+      method: 'POST',
+      path: `/api/projects/${encodeURIComponent(pid)}/master/runs/${encodeURIComponent(runId)}/dismiss`,
+      body: {},
+    });
+  }
+
+  async getJob(jobId: string): Promise<JobRecord> {
+    const { data } = await this.call<JobRecord>({
+      method: 'GET',
+      path: `/api/jobs/${encodeURIComponent(jobId)}`,
+    });
+    return data;
+  }
+
   async generateMasterCandidates(pid: string, payload: { style?: string; prompt?: string; count?: number }): Promise<unknown> {
     const { data } = await this.call({
       method: 'POST',
@@ -263,25 +281,33 @@ export class StudioApiClient {
 
   async ideateSlots(
     pid: string,
-    payload: { theme: string; count: 16 | 24 },
+    payload: { theme: string; count: number },
   ): Promise<{
     job_id?: string;
     proposals?: Array<{
       canon_key?: string;
-      caption: string;
+      caption?: string;
       meaning_word?: string;
       action?: string;
-      concept?: { motion?: string; mood?: string };
+      motion?: string;
+      mood?: string;
+      start_desc?: string;
+      end_edit?: string;
+      concept?: { motion?: string; mood?: string; start_desc?: string; end_edit?: string };
     }>;
   }> {
     const { data } = await this.call<{
       job_id?: string;
       proposals?: Array<{
         canon_key?: string;
-        caption: string;
+        caption?: string;
         meaning_word?: string;
         action?: string;
-        concept?: { motion?: string; mood?: string };
+        motion?: string;
+        mood?: string;
+        start_desc?: string;
+        end_edit?: string;
+        concept?: { motion?: string; mood?: string; start_desc?: string; end_edit?: string };
       }>;
     }>({
       method: 'POST',
@@ -294,7 +320,11 @@ export class StudioApiClient {
 
   async createSlot(
     pid: string,
-    payload: { meaning_word?: string; caption: string; concept?: { motion?: string; mood?: string } },
+    payload: {
+      meaning_word?: string;
+      caption: string;
+      concept?: { motion?: string; mood?: string; start_desc?: string; end_edit?: string; [key: string]: unknown };
+    },
   ): Promise<StickerSlot> {
     const { data } = await this.call<StickerSlot | { slot: StickerSlot }>({
       method: 'POST',
@@ -310,7 +340,7 @@ export class StudioApiClient {
       canon_key?: string;
       caption: string;
       meaning_word?: string;
-      concept?: { motion?: string; mood?: string };
+      concept?: { motion?: string; mood?: string; start_desc?: string; end_edit?: string; [key: string]: unknown };
     }>,
   ): Promise<StickerSlot[]> {
     const { data } = await this.call<StickerSlot[] | { slots: StickerSlot[] }>({
@@ -323,7 +353,11 @@ export class StudioApiClient {
 
   async patchSlot(
     sid: string,
-    patch: { meaning_word?: string; caption?: string; concept?: { motion?: string; mood?: string } },
+    patch: {
+      meaning_word?: string;
+      caption?: string;
+      concept?: { motion?: string; mood?: string; start_desc?: string; end_edit?: string; [key: string]: unknown };
+    },
   ): Promise<StickerSlot> {
     const { data } = await this.call<StickerSlot | { slot: StickerSlot }>({
       method: 'PATCH',
@@ -514,11 +548,40 @@ export class StudioApiClient {
     return data;
   }
 
-  // Screen 05 Agent Request & Feedback
+  // Screen 05 Comments & Agent Dispatch
+  async getSlotComments(sid: string): Promise<SlotComment[]> {
+    const { data } = await this.call<SlotComment[] | { comments: SlotComment[] }>({
+      method: 'GET',
+      path: `/api/slots/${encodeURIComponent(sid)}/comments`,
+    });
+    return Array.isArray(data) ? data : (data?.comments ?? []);
+  }
+
+  async createSlotComment(
+    sid: string,
+    payload: { candidate_id?: string; text: string; chips?: string[]; author?: string },
+  ): Promise<SlotComment> {
+    const { data } = await this.call<SlotComment>({
+      method: 'POST',
+      path: `/api/slots/${encodeURIComponent(sid)}/comments`,
+      body: payload,
+    });
+    return data;
+  }
+
+  async deleteComment(commentId: string): Promise<void> {
+    await this.call({
+      method: 'DELETE',
+      path: `/api/comments/${encodeURIComponent(commentId)}`,
+    });
+  }
+
   async sendAgentEmail(payload: {
     project_id: string;
-    scope: 'slot' | 'master' | 'art';
+    scope: 'slot' | 'master' | 'art' | 'batch_comments';
     slot_id?: string;
+    slot_ids?: string[];
+    comment_ids?: string[];
     candidate_id?: string;
     target_ref_id?: string;
     album_id?: string;
@@ -526,7 +589,7 @@ export class StudioApiClient {
     style?: string;
     chips?: string[];
     intent_tags?: string[];
-    note: string;
+    note?: string;
     subject?: string;
     recipient?: string;
     attachment_media_object?: string;
@@ -550,7 +613,7 @@ export class StudioApiClient {
       method: 'POST',
       path: '/api/bridge/agent-email',
       headers: { 'idempotency-key': newIdempotencyKey() },
-      body: payload,
+      body: { note: '', ...payload },
     });
     return data;
   }

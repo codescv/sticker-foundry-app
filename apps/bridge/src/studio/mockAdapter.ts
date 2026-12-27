@@ -1166,7 +1166,11 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     }
 
     if ((m = /^\/api\/projects\/([^/]+)\/master\/runs\/([^/]+)\/(retry|dismiss)$/.exec(pathname))) {
-      return ok({ run_id: m[2], action: m[3], ok: true });
+      const target = masterRuns.find((r) => r.project_id === m![1] && r.id === m![2]);
+      if (target && m[3] === 'dismiss') {
+        target.dismissed = 1;
+      }
+      return ok({ run_id: m[2], action: m[3], dismissed: m[3] === 'dismiss', ok: true });
     }
 
     if ((m = /^\/api\/projects\/([^/]+)\/refs$/.exec(pathname))) {
@@ -1249,26 +1253,51 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     if ((m = /^\/api\/projects\/([^/]+)\/ideate$/.exec(pathname)) && method === 'POST') {
       const p = projects.get(m[1]);
       if (!p) return err(404, 'NOT_FOUND', `Project not found: ${m[1]}`);
-      const count = Math.max(1, Math.min(24, Number(b.count) || 16));
+      const count = Math.max(1, Math.min(24, Number(b.count) || 8));
+      const existingNames = new Set(
+        [...slots.values()]
+          .filter((s) => s.project_id === p.id)
+          .flatMap((s) => [s.meaning_word, s.caption])
+          .map((v) => String(v || '').trim().toLowerCase())
+          .filter(Boolean),
+      );
       const baseProposals = [
-        { caption: '晚安', meaning_word: 'Good night', motion: 'Tucking under a tiny paper blanket' },
-        { caption: '谢谢', meaning_word: 'Thanks', motion: 'Bowing politely with glowing cheeks' },
-        { caption: '哈哈哈', meaning_word: 'Laugh', motion: 'Rolling with joyful giggles' },
-        { caption: '摸鱼中', meaning_word: 'Slacking', motion: 'Peeking casually over a desk' },
-        { caption: '冲鸭', meaning_word: 'Go!', motion: 'Sprinting forward with determination' },
-        { caption: '抱抱', meaning_word: 'Hug', motion: 'Opening both paws wide for a hug' },
-        { caption: '好的', meaning_word: 'OK', motion: 'Nodding with a big OK gesture' },
-        { caption: '贴贴', meaning_word: 'Cuddle', motion: 'Nuzzling happily side to side' },
+        { caption: '晚安', meaning_word: '晚安', motion: 'Tucking under a tiny paper blanket with sleepy eyes' },
+        { caption: '谢谢', meaning_word: '谢谢', motion: 'Bowing politely with glowing rosy cheeks' },
+        { caption: '哈哈哈', meaning_word: '大笑', motion: 'Rolling with joyful giggles and kicking paws' },
+        { caption: '摸鱼中', meaning_word: '摸鱼', motion: 'Peeking casually over a desk with a teacup' },
+        { caption: '冲鸭', meaning_word: '冲鸭', motion: 'Sprinting forward with determined sparkles' },
+        { caption: '抱抱', meaning_word: '抱抱', motion: 'Opening both paws wide for a warm hug' },
+        { caption: '好的', meaning_word: '好的', motion: 'Nodding brightly with a crisp OK gesture' },
+        { caption: '贴贴', meaning_word: '贴贴', motion: 'Nuzzling happily side to side with floating hearts' },
+        { caption: '点赞', meaning_word: '点赞', motion: 'Giving an enthusiastic thumbs-up with stars' },
+        { caption: '加油', meaning_word: '加油', motion: 'Pumping both little fists in cheerful encouragement' },
+        { caption: '干饭', meaning_word: '干饭', motion: 'Holding chopsticks eagerly beside a steaming bowl' },
+        { caption: '收到', meaning_word: '收到', motion: 'Snapping a crisp cheerful salute' },
       ];
-      const proposals = Array.from({ length: Math.min(count, 16) }, (_, idx) => {
-        const tpl = baseProposals[idx % baseProposals.length];
-        return {
-          canon_key: `${String(slots.size + idx + 1).padStart(2, '0')}_idea_${idx + 1}`,
-          caption: idx < baseProposals.length ? tpl.caption : `${tpl.caption}${idx + 1}`,
-          meaning_word: tpl.meaning_word,
+      const proposals: Array<{
+        canon_key: string;
+        caption: string;
+        meaning_word: string;
+        concept: { motion: string; mood: string };
+      }> = [];
+      let cursor = 0;
+      while (proposals.length < count && cursor < 80) {
+        const tpl = baseProposals[cursor % baseProposals.length];
+        const round = Math.floor(cursor / baseProposals.length);
+        const cap = round === 0 ? tpl.caption : `${tpl.caption}${round + 1}`;
+        const mw = round === 0 ? tpl.meaning_word : `${tpl.meaning_word}${round + 1}`;
+        cursor += 1;
+        if (existingNames.has(cap.toLowerCase()) || existingNames.has(mw.toLowerCase())) continue;
+        existingNames.add(cap.toLowerCase());
+        existingNames.add(mw.toLowerCase());
+        proposals.push({
+          canon_key: `${String(slots.size + proposals.length + 1).padStart(2, '0')}_idea_${proposals.length + 1}`,
+          caption: cap,
+          meaning_word: mw,
           concept: { motion: tpl.motion, mood: 'playful' },
-        };
-      });
+        });
+      }
       const jobId = newId('job');
       jobs.set(jobId, {
         id: jobId,
@@ -1867,24 +1896,45 @@ export function createMockStudioAdapter(): MockStudioAdapter {
       return ok({ updated_count: updated, slot_ids: [...slotIds], status: 'planned' });
     }
 
+    if ((m = /^\/api\/comments\/([^/]+)$/.exec(pathname)) && method === 'DELETE') {
+      const existing = comments.get(m[1]);
+      if (!existing) return err(404, 'NOT_FOUND', `Comment not found: ${m[1]}`);
+      comments.delete(m[1]);
+      pushEvent('comment.deleted', existing.project_id, existing.id, {
+        comment_id: existing.id,
+        slot_id: existing.slot_id,
+      });
+      return ok({ deleted: true, comment_id: existing.id });
+    }
+
     if ((m = /^\/api\/projects\/([^/]+)\/agent-handoff-brief$/.exec(pathname)) && method === 'POST') {
       const p = projects.get(m[1]);
       if (!p) return err(404, 'NOT_FOUND', `Project not found: ${m[1]}`);
       const slotIds = Array.isArray(b.slot_ids) ? b.slot_ids.map(String) : [];
-      const firstSlot = slotIds.length ? slots.get(slotIds[0]) : undefined;
-      const title = `[${p.name}] #${firstSlot?.ordinal ?? 1} ${firstSlot?.caption ?? 'Sticker'} 修改请求`;
+      const targetSlots = slotIds.length
+        ? slotIds.map((id) => slots.get(id)).filter((s): s is MockSlot => Boolean(s))
+        : [...slots.values()].filter((s) => s.project_id === p.id);
+      const openComments = targetSlots.flatMap((s) =>
+        [...comments.values()].filter((cm) => cm.slot_id === s.id && cm.status === 'open'),
+      );
+      const firstSlot = targetSlots[0];
+      const title =
+        targetSlots.length > 1
+          ? `[${p.name}] 批量修改请求 (${targetSlots.length} 个表情 · ${openComments.length} 条评论)`
+          : `[${p.name}] #${firstSlot?.ordinal ?? 1} ${firstSlot?.meaning_word || firstSlot?.caption || 'Sticker'} 修改请求`;
       const prompt = [
         `# Sticker Foundry Handoff Brief — ${p.name}`,
         `- Project: ${p.name} (${p.id})`,
-        `- Target Slots: ${slotIds.join(', ') || 'all'}`,
-        firstSlot ? `- Caption: ${firstSlot.caption} (${firstSlot.canon_key})` : '',
+        `- Target Slots: ${targetSlots.map((s) => `#${s.ordinal} ${s.meaning_word || s.caption}`).join(', ') || 'all'}`,
+        ...openComments.map((cm) => `- Comment (${cm.slot_id}): ${cm.text}`),
       ]
         .filter(Boolean)
         .join('\n');
       return ok({
         project: { id: p.id, slug: p.slug, name: p.name },
-        slot_count: slotIds.length,
-        comment_count: Array.isArray(b.comment_ids) ? b.comment_ids.length : 0,
+        slot_count: targetSlots.length,
+        comment_count: openComments.length,
+        comment_ids: openComments.map((cm) => cm.id),
         title,
         prompt,
       });

@@ -5,11 +5,9 @@ import { Icon } from '../components/Icons';
 import { formatChipLabel } from '../i18n/chips';
 import { errorText } from '../i18n/errors';
 import { pickImages } from '../native/camera';
-import { isValidEmail, launchOfflineFeedbackEmail } from '../native/feedback';
 import { hapticSuccess, hapticTap } from '../native/haptics';
-import { ApiError } from '../net/api';
-import { fileToBase64, uploadSignedMedia } from '../net/mediaUpload';
-import { getSlotCaption, getSlotName, hasDistinctCaption } from '../net/slotLabels';
+import { uploadSignedMedia } from '../net/mediaUpload';
+import { getSlotName } from '../net/slotLabels';
 import { useAuthStore } from '../store/authStore';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
@@ -44,7 +42,6 @@ export function AgentEmailScreen({
 
   const relayOrigin = useAuthStore((s) => s.relayOrigin);
   const deviceToken = useAuthStore((s) => s.deviceToken);
-  const agentEmail = useAuthStore((s) => s.agentEmail);
 
   const projects = useStudioStore((s) => s.projects);
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
@@ -75,7 +72,6 @@ export function AgentEmailScreen({
   const [note, setNote] = useState('');
   const [subject, setSubject] = useState(defaultSubject);
   const [attachmentObj, setAttachmentObj] = useState<string | null>(null);
-  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [uploadingAtt, setUploadingAtt] = useState(false);
   const [sending, setSending] = useState(false);
   const sendLockRef = useRef(false);
@@ -109,49 +105,11 @@ export function AgentEmailScreen({
         projectId: activeProjectId,
       });
       setAttachmentObj(uploaded.object);
-      setAttachmentFile(file);
     } catch (err) {
       showToast(errorText(err, t), 'danger');
     } finally {
       setUploadingAtt(false);
     }
-  };
-
-  const handleOfflineSend = async (overrideSubject?: string, overrideBody?: string) => {
-    if (!isValidEmail(agentEmail)) {
-      pushSubScreen({ type: 'settings' });
-      return;
-    }
-    let attPayload: { name: string; mimeType: string; base64: string } | undefined;
-    if (attachmentFile && attachmentFile.size <= 10 * 1024 * 1024) {
-      const base64 = await fileToBase64(attachmentFile);
-      attPayload = {
-        name: attachmentFile.name,
-        mimeType: attachmentFile.type || 'image/png',
-        base64,
-      };
-    }
-    const body =
-      overrideBody ||
-      [
-        `Project: ${activeProject?.name || activeProjectId || ''}`,
-        scope === 'slot' && slot
-          ? `Slot: #${String(slot.ordinal ?? slot.ord ?? 1).padStart(2, '0')} ${slotName}${hasDistinctCaption(slot) ? ` (Caption: ${getSlotCaption(slot)})` : ''}`
-          : 'Scope: Master',
-        selectedIntents.length > 0 ? `Intents: ${selectedIntents.join(', ')}` : '',
-        '',
-        note.trim(),
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-    await launchOfflineFeedbackEmail({
-      email: agentEmail,
-      subject: overrideSubject || subject,
-      body,
-      attachment: attPayload,
-    });
-    showToast(t('s5OfflineFallbackToast'), 'amber');
   };
 
   const handleSendViaBridge = async () => {
@@ -174,7 +132,6 @@ export function AgentEmailScreen({
         intent_tags: selectedIntents,
         note: note.trim(),
         subject: subject.trim() || defaultSubject,
-        ...(isValidEmail(agentEmail) ? { recipient: agentEmail.trim() } : {}),
         ...(attachmentObj ? { attachment_media_object: attachmentObj } : {}),
         include_current_asset: true,
       });
@@ -183,12 +140,7 @@ export function AgentEmailScreen({
       setNote('');
       await refreshThreads(activeProjectId);
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 503 || err.code === 'EMAIL_BRIDGE_UNAVAILABLE')) {
-        const body = err.body as { fallback_payload?: { subject?: string; body?: string } } | undefined;
-        await handleOfflineSend(body?.fallback_payload?.subject, body?.fallback_payload?.body);
-      } else {
-        showToast(errorText(err, t), 'danger');
-      }
+      showToast(errorText(err, t), 'danger');
     } finally {
       sendLockRef.current = false;
       setSending(false);
@@ -341,7 +293,6 @@ export function AgentEmailScreen({
                 className="soft-pill"
                 onClick={() => {
                   setAttachmentObj(null);
-                  setAttachmentFile(null);
                 }}
               >
                 {t('s5AttachRemove')}

@@ -12,7 +12,7 @@ test.afterAll(async () => {
   if (stack) await stack.stop();
 });
 
-test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tune -> Email -> PK -> Export -> 3 Locales -> 0 CSP/Storage leaks', async ({
+test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Modal Edit & Custom Dedup Ideate) -> Board (Comments Inbox & Icon Fine-Tune) -> Fine-Tune -> PK -> Export -> Settings (No Route/Keyframe) -> 3 Locales -> 0 CSP/Storage leaks', async ({
   page,
 }) => {
   const consoleErrors: string[] = [];
@@ -46,19 +46,38 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   // 2. Screen 01 Character Design
   await expect(page.getByTestId('screen-character')).toBeVisible();
   await expect(page.getByTestId('master-hero-card')).toBeVisible();
+  // Verify top-right agent button and old art-style section are removed
+  await expect(page.getByTestId('header-mail-btn')).toHaveCount(0);
+  await expect(page.getByTestId('custom-style-input')).toHaveCount(0);
+  await expect(page.getByTestId('style-pill-flat_outline')).toHaveCount(0);
   // Verify non-generic copy and email wording are absent from Character UI
   await expect(page.getByTestId('screen-character')).not.toContainText('毛色');
   await expect(page.getByTestId('screen-character')).not.toContainText('邮件');
   await expect(page.getByTestId('screen-character')).not.toContainText('Email');
 
-  // Presets + custom free-text art direction + AI style ideation
-  await page.getByTestId('style-pill-watercolor').click();
-  await page.getByTestId('style-pill-flat_outline').click();
-  await page.getByTestId('custom-style-input').fill('Warm retro storybook cel');
-  await page.getByTestId('ai-ideate-style-btn').click();
-  const firstAiStyle = page.locator('[data-testid^="ai-style-option-"]').first();
-  await expect(firstAiStyle).toBeVisible();
-  await firstAiStyle.click();
+  // Verify section order: Reference photos -> Requirement input (+ 3 buttons) -> Master hero
+  const orderOk = await page.evaluate(() => {
+    const refs = document.querySelector('[data-testid="master-refs-section"]')?.getBoundingClientRect().top ?? 0;
+    const req = document.querySelector('[data-testid="master-requirement-card"]')?.getBoundingClientRect().top ?? 0;
+    const hero = document.querySelector('[data-testid="master-hero-card"]')?.getBoundingClientRect().top ?? 0;
+    return refs < req && req < hero;
+  });
+  expect(orderOk).toBe(true);
+
+  // AI Auto-Think button -> opens 3-option modal -> pick 1 -> fills requirement box
+  await page.getByTestId('ai-auto-think-btn').click();
+  await expect(page.getByTestId('ai-think-modal')).toBeVisible();
+  await expect(page.locator('[data-testid^="ai-think-option-"]')).toHaveCount(3);
+  await page.getByTestId('ai-think-option-0').click();
+  await expect(page.getByTestId('ai-think-modal')).toBeHidden();
+  await expect(page.getByTestId('master-requirement-input')).not.toHaveValue('');
+
+  // Dismiss completed master ideation notice banner
+  const dismissMasterBtn = page.getByTestId('dismiss-master-progress-btn');
+  if (await dismissMasterBtn.isVisible().catch(() => false)) {
+    await dismissMasterBtn.click();
+    await expect(page.getByTestId('master-progress-card')).toBeHidden();
+  }
 
   // Delete candidate character with confirmation modal (cancel keeps it, confirm deletes it)
   const altDeleteBtn = page.locator('[data-testid^="master-alt-"] [data-testid^="delete-candidate-btn-"]').first();
@@ -77,38 +96,42 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
     await expect(page.locator('[data-testid^="master-alt-"]')).toHaveCount(beforeAlts - 1);
   }
 
-  // Submit requirement directly to rear Agent from Character tab -> shows inline progress card
+  // Modify Current (visible since hero exists) & Regenerate buttons both work
+  await expect(page.getByTestId('modify-current-master-btn')).toBeVisible();
   await page.getByTestId('master-requirement-input').fill('Bright lively standing pose matching reference');
-  await page.getByTestId('generate-master-btn').click();
+  await page.getByTestId('modify-current-master-btn').click();
   await expect(page.getByTestId('master-progress-card')).toBeVisible();
 
-  // 3. Screen 02 Idea & Slot Generator
+  await page.getByTestId('master-requirement-input').fill('Fresh energetic sticker pose');
+  await page.getByTestId('regenerate-master-btn').click();
+
+  // 3. Screen 02 Idea & Slot Generator (Spacious Modal Editor + Custom Count Deduped AI Ideation)
   await page.getByTestId('tab-ideas').click();
   await expect(page.getByTestId('screen-ideas')).toBeVisible();
-  await page.getByTestId('pack-count-24').click();
-  await page.getByTestId('pack-count-16').click();
 
-  // Fast Add Slot + Decoupled Slot Name vs Caption + Delete Confirmation Modal
   const slotsBeforeAdd = await page.locator('[data-testid^="idea-slot-"]').count();
   await page.getByTestId('add-slot-btn').click();
+  // Adding slot opens spacious modal editor immediately
+  await expect(page.getByTestId('slot-edit-modal')).toBeVisible();
+  await page.getByTestId('slot-name-input').fill('HappyDance');
+  await page.getByTestId('slot-caption-input').fill('');
+  await page.getByTestId('slot-action-input').fill('Swinging happily side to side with rosy cheeks and sparkles');
+  await page.getByTestId('slot-save-btn').click();
+  await expect(page.getByTestId('slot-edit-modal')).toBeHidden();
   await expect(page.locator('[data-testid^="idea-slot-"]')).toHaveCount(slotsBeforeAdd + 1);
-  // Newly added slot opens in inline edit mode: verify decoupled name (non-empty) + blank caption (textless)
-  const newNameInput = page.locator('[data-testid^="slot-name-input-"]').first();
-  const newCaptionInput = page.locator('[data-testid^="slot-caption-input-"]').first();
-  const newSaveBtn = page.locator('[data-testid^="slot-save-btn-"]').first();
-  await newNameInput.fill('HappyDance');
-  await newCaptionInput.fill('');
-  await newSaveBtn.click();
   await expect(page.locator('[data-testid^="slot-name-chip-"]').last()).toContainText('HappyDance');
   await expect(page.locator('[data-testid^="slot-textless-badge-"]').last()).toBeVisible();
 
-  // Re-open inline editor and set a distinct caption different from slot name
+  // Re-open spacious edit modal and set a distinct caption different from slot name
   await page.locator('[data-testid^="slot-edit-trigger-"]').last().click();
-  await page.locator('[data-testid^="slot-caption-input-"]').first().fill('Yay!');
-  await page.locator('[data-testid^="slot-save-btn-"]').first().click();
+  await expect(page.getByTestId('slot-edit-modal')).toBeVisible();
+  await page.getByTestId('slot-caption-input').fill('Yay!');
+  await page.getByTestId('slot-save-btn').click();
+  await expect(page.getByTestId('slot-edit-modal')).toBeHidden();
   await expect(page.locator('[data-testid^="slot-name-chip-"]').last()).toContainText('HappyDance');
   await expect(page.locator('[data-testid^="slot-caption-badge-"]').last()).toContainText('Yay!');
 
+  // Delete confirmation modal
   const lastDeleteBtn = page.locator('[data-testid^="delete-slot-btn-"]').last();
   await lastDeleteBtn.click();
   await expect(page.getByTestId('confirm-delete-slot-modal')).toBeVisible();
@@ -122,34 +145,50 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   await expect(page.getByTestId('confirm-delete-slot-modal')).toBeHidden();
   await expect(page.locator('[data-testid^="idea-slot-"]')).toHaveCount(slotsBeforeAdd);
 
+  // Custom numeric AI ideation count (3 slots) -> auto-appends 3 unique slots at the end
+  await page.getByTestId('ideas-count-input').fill('3');
   await page.getByTestId('ideate-btn').click();
+  await expect(page.locator('[data-testid^="idea-slot-"]')).toHaveCount(slotsBeforeAdd + 3);
 
-  // 4. Screen 03 Sticker Board
+  // 4. Screen 03 Sticker Board (Comments Workflow + Icon-Only Fine-Tune + No Keyframe Gate)
   await page.getByTestId('tab-board').click();
   await expect(page.getByTestId('screen-board')).toBeVisible();
-  // Verify QA defect codes are localized (never raw snake_case like "white_rim")
+  // Verify QA defect codes are localized and keyframe banner is absent
   await expect(page.getByTestId('screen-board')).not.toContainText('white_rim');
+  await expect(page.getByTestId('accept-top-banner')).toHaveCount(0);
 
-  // Optional screenshot capture if SF_E2E_SCREENSHOT env is provided
-  if (process.env.SF_E2E_SCREENSHOT) {
-    const closeToast = page.locator('[aria-label="Close notification"]').first();
-    if (await closeToast.isVisible().catch(() => false)) {
-      await closeToast.click();
-    }
-    await page.screenshot({ path: process.env.SF_E2E_SCREENSHOT, fullPage: false });
-  }
-
-  // Accept top keyframes if banner is visible (mockAdapter seeds slot_03 awaiting_pick)
-  const acceptTopBtn = page.getByTestId('accept-top-keyframes-btn');
-  if (await acceptTopBtn.isVisible().catch(() => false)) {
-    await acceptTopBtn.click();
-  }
-
-  // 5. Screen 04 Fine-Tune WYSIWYG Canvas + Drag + Commit
+  // Fine-Tune button is icon-only (zero text inside)
   const firstFineTuneBtn = page.locator('[data-testid^="finetune-btn-"]').first();
   await expect(firstFineTuneBtn).toBeVisible();
+  expect((await firstFineTuneBtn.innerText()).trim()).toBe('');
+
+  // Add lightweight comment on first sticker (no intent chips / no character meta)
+  const firstCommentBtn = page.locator('[data-testid^="comment-btn-"]').first();
+  await firstCommentBtn.click();
+  await expect(page.getByTestId('slot-comment-modal')).toBeVisible();
+  await expect(page.locator('[data-testid^="intent-chip-"]')).toHaveCount(0);
+  await page.getByTestId('slot-comment-input').fill('Make eyes brighter and smooth right ear edge');
+  await page.getByTestId('slot-comment-save-btn').click();
+  await expect(page.getByTestId('slot-comment-modal')).toBeHidden();
+  await expect(page.getByTestId('board-comments-badge')).toBeVisible();
+
+  // Open top-right pending comments inbox & send ALL comments to AI in 1 tap
+  await page.getByTestId('board-comments-btn').click();
+  await expect(page.getByTestId('board-comments-modal')).toBeVisible();
+  await expect(page.getByTestId('board-comments-modal')).toContainText('Make eyes brighter and smooth right ear edge');
+  await page.getByTestId('send-all-comments-btn').click();
+  await expect(page.getByTestId('board-comments-modal')).toBeHidden();
+
+  // Verify fake backend dispatch wrapper captured the consolidated batch request
+  await expect
+    .poll(() => existsSync(stack.emailLogPath) && readFileSync(stack.emailLogPath, 'utf8').includes('Make eyes brighter'))
+    .toBe(true);
+
+  // 5. Screen 04 Fine-Tune WYSIWYG Canvas (Pure Fine-Tune: no v1/v2 pill, no AI button)
   await firstFineTuneBtn.click();
   await expect(page.getByTestId('screen-fine-tune')).toBeVisible();
+  await expect(page.getByTestId('finetune-email-btn')).toHaveCount(0);
+  await expect(page.getByTestId('screen-fine-tune')).not.toContainText('v1 / v2');
 
   const canvas = page.getByTestId('finetune-canvas');
   await expect(canvas).toBeVisible();
@@ -174,31 +213,14 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   // 6. Version PK Modal
   await expect(page.getByTestId('screen-version-pk')).toBeVisible();
   await page.getByTestId('pk-adopt-right-btn').click();
-
-  // 7. Screen 05 Agent Feedback (zero airmail/email wording)
   await expect(page.getByTestId('screen-fine-tune')).toBeVisible();
-  await page.getByTestId('finetune-email-btn').click();
-  await expect(page.getByTestId('screen-agent-email')).toBeVisible();
-  await expect(page.getByTestId('agent-task-summary')).toBeVisible();
-  await expect(page.getByTestId('screen-agent-email')).not.toContainText('邮件');
-  await expect(page.getByTestId('screen-agent-email')).not.toContainText('Email');
-  await page.getByTestId('email-note-input').fill('Please refine edge matte cleanly');
-  await page.getByTestId('send-agent-email-btn').click();
-
-  // Verify fake backend dispatch wrapper captured the request (zero real emails)
-  await expect
-    .poll(() => existsSync(stack.emailLogPath) && readFileSync(stack.emailLogPath, 'utf8').trim().length > 0)
-    .toBe(true);
-
-  await page.getByTestId('email-back-btn').click();
   await page.getByTestId('finetune-back-btn').click();
 
-  // 8. Screen 06 Export WeChat Release ZIP + Enlarged Guide Art Feedback Modal
+  // 7. Screen 06 Export WeChat Release ZIP + Enlarged Guide Art Feedback Modal
   await page.getByTestId('tab-export').click();
   await expect(page.getByTestId('screen-export')).toBeVisible();
   await expect(page.getByTestId('readiness-checklist')).toBeVisible();
 
-  // Tapping guide art opens enlarged modal (NOT immediate re-render) and submits feedback to Agent
   await page.getByTestId('art-tile-banner').click();
   await expect(page.getByTestId('art-preview-modal')).toBeVisible();
   await page.getByTestId('art-feedback-input').fill('Enlarge character and brighten background');
@@ -213,10 +235,12 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/\.zip$/i);
 
-  // 9. Settings Sheet, Unified OTA/APK Update Card, App Feedback Modal & 3-Locale Switching
+  // 8. Settings Sheet (No rear agent route, no keyframe setting; keeps App Feedback + Unified OTA/APK Update)
   await page.getByTestId('tab-character').click();
   await page.getByTestId('header-settings-btn').click();
   await expect(page.getByTestId('settings-screen')).toBeVisible();
+  await expect(page.getByTestId('settings-agent-email-input')).toHaveCount(0);
+  await expect(page.getByTestId('settings-screen')).not.toContainText('关键帧');
   await expect(page.getByTestId('settings-update-card')).toBeVisible();
   await expect(page.getByTestId('check-update-btn')).toBeVisible();
 
@@ -244,7 +268,7 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   await page.getByTestId('settings-lang-zh-CN').click();
   await expect(page.getByTestId('settings-screen')).toContainText('工坊设置与连接');
 
-  // 10. Security Assertions: 0 CSP violations, 0 console errors, 0 storage token leaks
+  // 9. Security Assertions: 0 CSP violations, 0 console errors, 0 storage token leaks
   const cspViolations = await page.evaluate(
     () => (window as unknown as { __cspViolations: string[] }).__cspViolations,
   );

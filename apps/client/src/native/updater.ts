@@ -1,6 +1,6 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
-export const APP_VERSION = '0.1.4';
+export const APP_VERSION = '0.1.5';
 const GITHUB_LATEST_RELEASE_URL = 'https://api.github.com/repos/codescv/sticker-foundry-app/releases/latest';
 const GITHUB_RELEASES_PAGE_URL = 'https://github.com/codescv/sticker-foundry-app/releases/latest';
 

@@ -206,6 +206,29 @@ export interface SlotCandidate {
   };
 }
 
+export interface SlotComment {
+  id: string;
+  project_id?: string;
+  slot_id: string;
+  candidate_id?: string | null;
+  author?: string;
+  chips?: string[];
+  text: string;
+  status: 'open' | 'planned' | 'applied' | 'resolved' | 'wontfix' | string;
+  created_at?: number | string;
+  updated_at?: number | string;
+}
+
+export interface JobRecord {
+  id: string;
+  project_id?: string;
+  kind?: string;
+  state: string;
+  progress?: number;
+  error_message?: string | null;
+  result?: Record<string, unknown> | null;
+}
+
 export interface StickerSlot {
   id: string;
   project_id?: string;
@@ -217,7 +240,16 @@ export interface StickerSlot {
   action?: string;
   prompt?: string;
   mood?: string;
-  concept?: { motion?: string; mood?: string };
+  concept?: {
+    motion?: string;
+    mood?: string;
+    start_desc?: string;
+    end_edit?: string;
+    key_hint?: string;
+    mode_hint?: string;
+    scale_mode?: string;
+    [key: string]: unknown;
+  };
   selected?: boolean;
   status?: 'draft' | 'queued' | 'running' | 'awaiting_pick' | 'ready' | 'failed' | string;
   state?: string;
@@ -231,6 +263,8 @@ export interface StickerSlot {
   awaiting_pick_candidate_id?: string | null;
   candidate_count?: number;
   candidates?: SlotCandidate[];
+  open_comments?: number;
+  in_progress_comments?: number;
   has_unread_challenger?: boolean;
   thumb240_url?: string;
   gif240_url?: string;

@@ -2,11 +2,9 @@ import { useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
 import { errorText } from '../i18n/errors';
-import { isValidEmail } from '../native/feedback';
 import { downloadAndExportZip, type ExportMode } from '../native/fileExport';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import type { AlbumArtItem } from '../net/types';
-import { useAuthStore } from '../store/authStore';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
 import { useT, useUiStore } from '../store/uiStore';
@@ -30,7 +28,6 @@ const ART_ROLE_DEFAULTS: ArtRoleMeta[] = [
 export function ExportZipScreen() {
   const t = useT();
   const showToast = useUiStore((s) => s.showToast);
-  const agentEmail = useAuthStore((s) => s.agentEmail);
 
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const albums = useStudioStore((s) => s.albums);
@@ -157,7 +154,6 @@ export function ExportZipScreen() {
         album_id: activeAlbum.id,
         art_role: previewArtMeta.role,
         note: trimmed,
-        ...(isValidEmail(agentEmail) ? { recipient: agentEmail.trim() } : {}),
         include_current_asset: true,
       });
       void hapticSuccess();

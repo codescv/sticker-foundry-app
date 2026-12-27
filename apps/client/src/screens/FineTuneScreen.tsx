@@ -529,9 +529,6 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
           <span className="sub-nav-title">
             #{String(slot?.ordinal ?? slot?.ord ?? 1).padStart(2, '0')} {getSlotName(slot) || t('s4Title')}
           </span>
-          <span className="soft-pill num-font">
-            v{candidate?.seq ?? 1} / v{nextSeq}
-          </span>
         </div>
 
         <div className="header-actions" style={{ gap: 6 }}>
@@ -876,42 +873,23 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
         )}
       </div>
 
-      {/* Bottom Action Bar */}
+      {/* Bottom Action Bar: Pure Fine-Tune Save (no AI handoff here) */}
       <div className="bottom-bar">
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ flex: 1, height: 48, fontSize: 13 }}
-            onClick={() =>
-              pushSubScreen({
-                type: 'agent-email',
-                scope: 'slot',
-                slotId,
-                candidateId: resolvedCandidateId,
-              })
-            }
-            data-testid="finetune-email-btn"
-          >
-            <Icon name="sparkle" size={15} color="var(--persimmon)" />
-            <span>{t('s4EmailRedrawBtn')}</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ flex: 1.18, height: 48, fontSize: 14 }}
-            disabled={saving || patchOps.length === 0}
-            onClick={() => void handleSaveFork()}
-            data-testid="finetune-save-btn"
-          >
-            <Icon name="check" size={15} strokeWidth={2.5} />
-            <span>
-              {saving
-                ? t('s4SavingVersion', { seq: nextSeq })
-                : t('s4SaveVersionBtn', { seq: nextSeq })}
-            </span>
-          </button>
-        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          style={{ width: '100%', height: 48, fontSize: 14 }}
+          disabled={saving || patchOps.length === 0}
+          onClick={() => void handleSaveFork()}
+          data-testid="finetune-save-btn"
+        >
+          <Icon name="check" size={15} strokeWidth={2.5} />
+          <span>
+            {saving
+              ? t('s4SavingVersion', { seq: nextSeq })
+              : t('s4SaveVersionBtn', { seq: nextSeq })}
+          </span>
+        </button>
       </div>
     </div>
   );
