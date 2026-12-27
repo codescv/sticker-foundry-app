@@ -402,7 +402,7 @@ export function IdeaGeneratorScreen() {
                           #{String(slot.ordinal ?? slot.ord ?? idx + 1).padStart(2, '0')}
                         </span>
                         <span className="caption-chip">
-                          <span>{slot.caption}</span>
+                          <span>{slot.caption || slot.meaning_word || slot.canon_key || '-'}</span>
                           <Icon name="edit" size={10} color="var(--taupe-soft)" />
                         </span>
                         {(slot.concept?.mood || slot.mood) && (
@@ -524,7 +524,7 @@ export function IdeaGeneratorScreen() {
                     confirmDeleteSlot.ord ??
                     slots.findIndex((s) => s.id === confirmDeleteSlot.id) + 1,
                 ).padStart(2, '0'),
-                caption: confirmDeleteSlot.caption || confirmDeleteSlot.id,
+                caption: confirmDeleteSlot.caption || confirmDeleteSlot.meaning_word || confirmDeleteSlot.canon_key || confirmDeleteSlot.id,
               })}
             </p>
 

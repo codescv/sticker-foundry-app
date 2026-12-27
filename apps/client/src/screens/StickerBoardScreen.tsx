@@ -423,7 +423,7 @@ export function StickerBoardScreen() {
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {slot.caption}
+                      {slot.caption || slot.meaning_word || slot.canon_key || '-'}
                     </span>
                     <span className="num-font" style={{ fontSize: 10, color: 'var(--taupe-soft)' }}>
                       v{champion?.seq ?? 1}
