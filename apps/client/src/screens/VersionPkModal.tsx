@@ -69,8 +69,9 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
     Boolean((adoptedChampionId && cand.id === adoptedChampionId) || cand.is_champion);
 
   const leftCand =
-    sortedCandidates.find((c) => c.id === leftId) ??
     sortedCandidates.find(isAdopted) ??
+    sortedCandidates.find((c) => c.id === leftId) ??
+    sortedCandidates.find((c) => c.id !== selectedRightId) ??
     sortedCandidates[0] ??
     null;
 
@@ -292,6 +293,36 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
               );
             })}
           </div>
+        ) : leftCand && !isAdopted(leftCand) ? (
+          <div className="card" style={{ padding: 12, borderColor: 'var(--mint-ring)' }} data-testid="pk-card-single-unadopted">
+            <div className="sec-row" style={{ marginBottom: 8 }}>
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--mint-deep)' }}>{t('pkChallenger')}</span>
+              <span className="soft-pill num-font">v{leftCand.seq}</span>
+            </div>
+            <div
+              className={backdropClass}
+              style={{
+                width: '100%',
+                maxWidth: 240,
+                margin: '0 auto',
+                aspectRatio: '1 / 1',
+                borderRadius: 15,
+                border: '1px solid #ECE3D7',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                overflow: 'hidden',
+              }}
+            >
+              <CachedStickerImg
+                src={resolveGifPreviewUrl(leftCand)}
+                alt={`v${leftCand.seq}`}
+                className="sticker-img"
+                testId="pk-gif-single"
+                style={{ width: '92%', height: '92%', objectFit: 'contain' }}
+              />
+            </div>
+          </div>
         ) : (
           <div className="card" style={{ padding: 18, textAlign: 'center', color: 'var(--taupe)', fontSize: 12.5 }}>
             {t('pkNoChallenger')}
@@ -454,7 +485,7 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
       </div>
 
       {/* Bottom Bar: Adopt Left / Adopt Right + Delete Non-Adopted Right Version */}
-      {leftCand && rightCand && (
+      {leftCand && rightCand ? (
         <div className="bottom-bar" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', gap: 10 }}>
             <button
@@ -502,7 +533,23 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
             </button>
           )}
         </div>
-      )}
+      ) : leftCand && !isAdopted(leftCand) ? (
+        <div className="bottom-bar">
+          <button
+            type="button"
+            className="btn btn-mint"
+            style={{ width: '100%', height: 46 }}
+            disabled={busy}
+            onClick={() => void handleAdopt(leftCand, null)}
+            data-testid="pk-adopt-single-btn"
+          >
+            <Icon name="check" size={15} strokeWidth={2.6} />
+            <span>
+              {t('pkAdoptRight')} (v{leftCand.seq})
+            </span>
+          </button>
+        </div>
+      ) : null}
 
       {/* In-App Delete Non-Adopted Version Confirmation Modal */}
       {confirmDeleteCand && (

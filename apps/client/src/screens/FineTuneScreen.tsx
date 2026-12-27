@@ -4,6 +4,7 @@ import { Icon } from '../components/Icons';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import {
+  getAdoptedChampionId,
   isBatchCompleted,
   isBoardBatch,
   resolveBoardSlotStatus,
@@ -930,7 +931,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
           </div>
         </section>
 
-        {forkedCandidate && (
+        {forkedCandidate && forkedCandidate.id !== getAdoptedChampionId(slot) && (
           <div className="thread-card" style={{ marginTop: 12 }}>
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: '#105A44' }}>

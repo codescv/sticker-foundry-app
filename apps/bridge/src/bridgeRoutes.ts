@@ -159,12 +159,28 @@ export function createBridgeRoutes(deps: BridgeRoutesDeps): BridgeRouteHandler {
     if (ctx.method === 'GET' && ctx.pathname === '/api/bridge/agent-threads') {
       await reconcilePendingThreads(deps.studio, deps.threads);
       const pid = ctx.query.pid || undefined;
+      const rawThreads = deps.threads.list(pid);
+      const threads = deps.studio.resolveSlotThreadCandidateState
+        ? await Promise.all(
+            rawThreads.map(async (th) => {
+              if (th.scope === 'slot' && th.status === 'replied' && th.slot_id && th.new_candidate_id) {
+                const resolution = await deps.studio.resolveSlotThreadCandidateState!(
+                  th.project_id,
+                  th.slot_id,
+                  th.new_candidate_id,
+                );
+                return { ...th, resolution };
+              }
+              return th;
+            }),
+          )
+        : rawThreads;
       return {
         status: 200,
         body: {
           ok: true,
           data: {
-            threads: deps.threads.list(pid),
+            threads,
           },
         },
       };

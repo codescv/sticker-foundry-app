@@ -1,4 +1,4 @@
-import type { BridgeMode, RpcMethod } from '@sticker-foundry/protocol';
+import type { AgentThreadResolution, BridgeMode, RpcMethod } from '@sticker-foundry/protocol';
 
 export interface StudioDispatchRequest {
   method: RpcMethod;
@@ -108,6 +108,12 @@ export interface StudioAdapter {
   findSlotReplyCandidate(projectId: string, slotId: string, baseSeq: number, sentAt: number): Promise<StudioCandidateReplyMatch | null>;
   findMasterReplyRef(projectId: string, targetRefId: string | null, sentAt: number): Promise<StudioRefReplyMatch | null>;
   findArtReply(projectId: string, albumId: string, artRole: string, sentAt: number): Promise<StudioArtReplyMatch | null>;
+  /** Check whether a replied slot thread's candidate is still pending adoption, already adopted, resolved, or deleted. */
+  resolveSlotThreadCandidateState?(
+    projectId: string,
+    slotId: string,
+    candidateId: string,
+  ): Promise<AgentThreadResolution>;
 
   close(): Promise<void>;
 }

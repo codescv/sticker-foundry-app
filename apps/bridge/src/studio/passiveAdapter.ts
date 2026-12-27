@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { LIMITS } from '@sticker-foundry/protocol';
+import { LIMITS, type AgentThreadResolution } from '@sticker-foundry/protocol';
 import { resolveStudioDir, type LiveStudioProcess } from './procGuard';
 import { verifySchemaVersion } from './schemaGuard';
 import type {
@@ -584,6 +584,48 @@ export async function createPassiveStudioAdapter(opts: PassiveAdapterOptions): P
         updated_at: Number(row.created_at),
         preview_url: signer.signMediaUrl(projectId, String(row.sha256), 'static_art'),
       };
+    },
+
+    async resolveSlotThreadCandidateState(
+      projectId: string,
+      slotId: string,
+      candidateId: string,
+    ): Promise<AgentThreadResolution> {
+      const slot = db.get('SELECT id, champion_id FROM slots WHERE id = ? AND project_id = ?', [slotId, projectId]);
+      if (!slot) return 'missing';
+      const cand = db.get(
+        'SELECT id, seq, status FROM candidates WHERE id = ? AND slot_id = ? AND project_id = ?',
+        [candidateId, slotId, projectId],
+      );
+      if (!cand) return 'missing';
+      const champId = slot.champion_id != null ? String(slot.champion_id) : null;
+      if (champId && champId === String(cand.id)) return 'adopted';
+      const candStatus = String(cand.status || '').trim().toLowerCase();
+      if (candStatus !== 'ready') return 'resolved';
+      if (champId) {
+        const champ = db.get('SELECT seq FROM candidates WHERE id = ?', [champId]);
+        if (champ && Number(champ.seq) >= Number(cand.seq)) {
+          return 'resolved';
+        }
+        const pkRows = db.all(
+          'SELECT contenders_json, winner_id, prev_champ_id FROM pk_matches WHERE slot_id = ? AND undone = 0 ORDER BY created_at DESC',
+          [slotId],
+        );
+        for (const r of pkRows) {
+          if (String(r.winner_id || '') === champId && String(r.prev_champ_id || '') === candidateId) {
+            return 'resolved';
+          }
+          try {
+            const list = JSON.parse(String(r.contenders_json || '[]'));
+            if (Array.isArray(list) && list.includes(candidateId) && list.includes(champId)) {
+              return 'resolved';
+            }
+          } catch {
+            /* ignore malformed contenders_json */
+          }
+        }
+      }
+      return 'pending_adoption';
     },
 
     async close(): Promise<void> {

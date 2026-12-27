@@ -1232,5 +1232,56 @@ echo "---END---" >> "${logPath}"
     expect(threads.listPending().filter((t) => t.slot_id === 'slot_01')).toHaveLength(0);
     const freshAfterCancel = threads.list(mock.defaultProjectId).find((t) => t.slot_id === freshSlotId);
     expect(freshAfterCancel?.status).toBe('replied');
+
+    // 7. resolveSlotThreadCandidateState accurately tracks pending_adoption -> adopted / resolved / missing
+    const freshCandId = freshAfterCancel?.new_candidate_id as string;
+    expect(freshCandId).toBeTruthy();
+    expect(await mock.resolveSlotThreadCandidateState!(mock.defaultProjectId, freshSlotId, freshCandId)).toBe(
+      'pending_adoption',
+    );
+    const promoteRes = await mock.dispatch({
+      method: 'POST',
+      pathname: `/api/slots/${freshSlotId}/promote`,
+      body: { candidate_id: freshCandId },
+    });
+    expect(promoteRes.status).toBe(200);
+    expect(await mock.resolveSlotThreadCandidateState!(mock.defaultProjectId, freshSlotId, freshCandId)).toBe(
+      'adopted',
+    );
+
+    // Multi-version PK keeping old champion resolves challenger; undoing restores pending_adoption; deleting marks missing
+    const secondReply = mock.simulateAgentReply({ scope: 'slot', slotId: freshSlotId, label: 'Challenger v2' });
+    const v2Id = secondReply.candidate_id as string;
+    expect(await mock.resolveSlotThreadCandidateState!(mock.defaultProjectId, freshSlotId, v2Id)).toBe(
+      'pending_adoption',
+    );
+    const pkKeepRes = await mock.dispatch({
+      method: 'POST',
+      pathname: `/api/slots/${freshSlotId}/pk`,
+      body: { contenders: [freshCandId, v2Id], verdict: 'win', winner_id: freshCandId, promote: true },
+    });
+    expect(pkKeepRes.status).toBe(200);
+    const pkId = (pkKeepRes.body as any).data.match_id as string;
+    expect(await mock.resolveSlotThreadCandidateState!(mock.defaultProjectId, freshSlotId, v2Id)).toBe('resolved');
+
+    const undoRes = await mock.dispatch({ method: 'POST', pathname: `/api/pk/${pkId}/undo`, body: {} });
+    expect(undoRes.status).toBe(200);
+    expect(await mock.resolveSlotThreadCandidateState!(mock.defaultProjectId, freshSlotId, v2Id)).toBe(
+      'pending_adoption',
+    );
+
+    // Direct-promote v2 then direct-promote v1 back -> v2 stays resolved (demoted, not resurrected as pending_adoption)
+    expect(
+      (await mock.dispatch({ method: 'POST', pathname: `/api/slots/${freshSlotId}/promote`, body: { candidate_id: v2Id } })).status,
+    ).toBe(200);
+    expect(await mock.resolveSlotThreadCandidateState!(mock.defaultProjectId, freshSlotId, v2Id)).toBe('adopted');
+    expect(
+      (await mock.dispatch({ method: 'POST', pathname: `/api/slots/${freshSlotId}/promote`, body: { candidate_id: freshCandId } })).status,
+    ).toBe(200);
+    expect(await mock.resolveSlotThreadCandidateState!(mock.defaultProjectId, freshSlotId, v2Id)).toBe('resolved');
+
+    const delCandRes = await mock.dispatch({ method: 'DELETE', pathname: `/api/candidates/${v2Id}` });
+    expect(delCandRes.status).toBe(200);
+    expect(await mock.resolveSlotThreadCandidateState!(mock.defaultProjectId, freshSlotId, v2Id)).toBe('missing');
   });
 });

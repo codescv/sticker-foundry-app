@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { newId, ulid, type MobilePatchOp } from '@sticker-foundry/protocol';
+import { newId, ulid, type AgentThreadResolution, type MobilePatchOp } from '@sticker-foundry/protocol';
 import { getMockFixtures, type MockAssetFixture } from './mockFixtures';
 import type {
   IngestedAssetDto,
@@ -1987,8 +1987,24 @@ export function createMockStudioAdapter(): MockStudioAdapter {
       if (!s) return err(404, 'NOT_FOUND', `Slot not found: ${m[1]}`);
       const cid = String(b.candidate_id || '');
       if (!candidates.has(cid)) return err(404, 'NOT_FOUND', `Candidate not found: ${cid}`);
+      const prevChamp = s.champion_id;
       s.champion_id = cid;
       s.rev += 1;
+      if (prevChamp && prevChamp !== cid) {
+        const matchId = newId('pk');
+        pkMatches.set(matchId, {
+          id: matchId,
+          project_id: s.project_id,
+          slot_id: s.id,
+          contenders: [cid],
+          winner_id: cid,
+          prev_champ_id: prevChamp,
+          prev_elos: {},
+          verdict: 'win',
+          undone: false,
+          created_at: Date.now(),
+        });
+      }
       pushEvent('slot.promoted', s.project_id, s.id, { slot_id: s.id, champion_id: cid, slot_rev: s.rev });
       return ok({ slot_id: s.id, champion_id: cid, slot_rev: s.rev });
     }
@@ -2503,6 +2519,33 @@ export function createMockStudioAdapter(): MockStudioAdapter {
         updated_at: a.updated_at,
         preview_url: mediaUrl(pid, art.sha256, 'static_art'),
       };
+    },
+
+    async resolveSlotThreadCandidateState(
+      pid: string,
+      slotId: string,
+      candidateId: string,
+    ): Promise<AgentThreadResolution> {
+      const s = slots.get(slotId);
+      if (!s || s.project_id !== pid) return 'missing';
+      const c = candidates.get(candidateId);
+      if (!c || c.slot_id !== slotId || c.project_id !== pid) return 'missing';
+      if (s.champion_id && s.champion_id === c.id) return 'adopted';
+      if (c.status !== 'ready') return 'resolved';
+      if (s.champion_id) {
+        const champ = candidates.get(s.champion_id);
+        if (champ && champ.seq >= c.seq) return 'resolved';
+        for (const m of pkMatches.values()) {
+          if (m.slot_id !== slotId || m.undone) continue;
+          if (m.winner_id === s.champion_id && m.prev_champ_id === candidateId) {
+            return 'resolved';
+          }
+          if (m.contenders.includes(candidateId) && m.contenders.includes(s.champion_id)) {
+            return 'resolved';
+          }
+        }
+      }
+      return 'pending_adoption';
     },
 
     simulateAgentReply(opts) {

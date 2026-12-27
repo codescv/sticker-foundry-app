@@ -5,10 +5,13 @@ import { SwipeDismissBanner } from '../components/SwipeDismissBanner';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import {
+  getAdoptedChampionId,
   isBatchCompleted,
   isBoardBatch,
+  isPendingAdoptionThread,
   resolveBatchStageIndex,
   resolveBoardSlotStatus,
+  resolveSlotChallengerState,
   resolveSlotProgressPct,
   resolveSlotStageKey,
 } from '../net/batchProgress';
@@ -131,7 +134,18 @@ export function StickerBoardScreen() {
     });
   }, [slots, filter, pendingSlotIds]);
 
-  const repliedThreads = threads.filter((th) => th.status === 'replied' && th.scope === 'slot');
+  const slotById = useMemo(() => new Map(slots.map((s) => [s.id, s])), [slots]);
+  const pendingAdoptionThreads = useMemo(() => {
+    const seenSlots = new Set<string>();
+    const out: typeof threads = [];
+    for (const th of threads) {
+      if (!th.slot_id || seenSlots.has(th.slot_id)) continue;
+      if (!isPendingAdoptionThread(th, slotById.get(th.slot_id))) continue;
+      seenSlots.add(th.slot_id);
+      out.push(th);
+    }
+    return out;
+  }, [threads, slotById]);
   const jobCountsTotal = latestBatch?.job_counts
     ? Object.values(latestBatch.job_counts).reduce((a, b) => a + b, 0)
     : 0;
@@ -474,13 +488,7 @@ export function StickerBoardScreen() {
             const champion = slot.champion ?? slot.latest_candidate ?? slot.awaiting_picks?.[0];
             const championId = slot.champion_id || slot.champion_candidate_id || champion?.id;
             const thumbUrl = getSlotThumbUrl(slot);
-            const repliedThread = repliedThreads.find((th) => th.slot_id === slot.id);
-            const hasChallenger = Boolean(
-              repliedThread?.new_candidate_id ||
-                slot.has_unread_challenger ||
-                (slot.candidate_count ?? 0) > 1 ||
-                (slot.candidates && slot.candidates.length > 1),
-            );
+            const challenger = resolveSlotChallengerState(slot, pendingAdoptionThreads);
             const progress = resolveSlotProgressPct(slot);
             const stageKey = resolveSlotStageKey(slot);
             const stageLabel =
@@ -635,7 +643,7 @@ export function StickerBoardScreen() {
                   </div>
                 </button>
 
-                {hasChallenger && (
+                {challenger.showPkAction && (
                   <div style={{ marginTop: 6, display: 'flex' }}>
                     <button
                       type="button"
@@ -646,19 +654,14 @@ export function StickerBoardScreen() {
                         pushSubScreen({
                           type: 'version-pk',
                           slotId: slot.id,
-                          leftId: repliedThread?.base_candidate_id || championId || undefined,
-                          rightId: repliedThread?.new_candidate_id || undefined,
+                          leftId: challenger.adoptedChampionId || challenger.pendingThread?.base_candidate_id || undefined,
+                          rightId: challenger.pendingThread?.new_candidate_id || undefined,
                         })
                       }
                     >
-                      {repliedThread?.new_seq
-                        ? t('s3ActionPk', { seq: repliedThread.new_seq })
-                        : t('s3ActionPkVersions', {
-                            count: Math.max(
-                              2,
-                              slot.candidate_count ?? slot.candidates?.length ?? 2,
-                            ),
-                          })}
+                      {challenger.pendingThread?.new_seq
+                        ? t('s3ActionPk', { seq: challenger.pendingThread.new_seq })
+                        : t('s3ActionPkVersions', { count: challenger.versionCount })}
                     </button>
                   </div>
                 )}
@@ -780,42 +783,45 @@ export function StickerBoardScreen() {
               </button>
             )}
 
-            {repliedThreads.length > 0 && (
+            {pendingAdoptionThreads.length > 0 && (
               <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
                 <div className="sec-label" style={{ marginBottom: 8 }}>
-                  {t('s3RepliedReadyTitle', { count: repliedThreads.length })}
+                  {t('s3RepliedReadyTitle', { count: pendingAdoptionThreads.length })}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {repliedThreads.map((th) => (
-                    <div key={th.id} className="thread-card">
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 12.5, fontWeight: 700, color: '#105A44' }}>
-                          {t('s5ThreadRepliedTitle', {
-                            ord: String(th.slot_ord ?? 1).padStart(2, '0'),
-                            caption: th.slot_caption || th.subject,
-                            seq: th.new_seq ?? 2,
-                          })}
+                  {pendingAdoptionThreads.map((th) => {
+                    const targetSlot = th.slot_id ? slotById.get(th.slot_id) : undefined;
+                    return (
+                      <div key={th.id} className="thread-card">
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 12.5, fontWeight: 700, color: '#105A44' }}>
+                            {t('s5ThreadRepliedTitle', {
+                              ord: String(th.slot_ord ?? targetSlot?.ordinal ?? targetSlot?.ord ?? 1).padStart(2, '0'),
+                              caption: th.slot_caption || (targetSlot ? getSlotName(targetSlot) : '') || th.subject,
+                              seq: th.new_seq ?? 2,
+                            })}
+                          </div>
                         </div>
+                        {th.slot_id && (
+                          <button
+                            type="button"
+                            className="btn btn-mint btn-sm"
+                            onClick={() => {
+                              setInboxOpen(false);
+                              pushSubScreen({
+                                type: 'version-pk',
+                                slotId: th.slot_id!,
+                                leftId: getAdoptedChampionId(targetSlot) || th.base_candidate_id || undefined,
+                                rightId: th.new_candidate_id || undefined,
+                              });
+                            }}
+                          >
+                            {t('s5GoPkAdopt')}
+                          </button>
+                        )}
                       </div>
-                      {th.slot_id && (
-                        <button
-                          type="button"
-                          className="btn btn-mint btn-sm"
-                          onClick={() => {
-                            setInboxOpen(false);
-                            pushSubScreen({
-                              type: 'version-pk',
-                              slotId: th.slot_id!,
-                              leftId: th.base_candidate_id || undefined,
-                              rightId: th.new_candidate_id || undefined,
-                            });
-                          }}
-                        >
-                          {t('s5GoPkAdopt')}
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

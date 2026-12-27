@@ -5,6 +5,7 @@ import { Icon } from '../components/Icons';
 import { errorText } from '../i18n/errors';
 import { pickImages } from '../native/camera';
 import { hapticSuccess, hapticTap } from '../native/haptics';
+import { getAdoptedChampionId, isPendingAdoptionThread } from '../net/batchProgress';
 import { uploadSignedMedia } from '../net/mediaUpload';
 import { getSlotName } from '../net/slotLabels';
 import { useAuthStore } from '../store/authStore';
@@ -73,7 +74,21 @@ export function AgentEmailScreen({
   const [sending, setSending] = useState(false);
   const sendLockRef = useRef(false);
 
-  const repliedThread = threads.find((th) => th.status === 'replied') ?? threads[0] ?? null;
+  const slotById = useMemo(() => new Map(slots.map((s) => [s.id, s])), [slots]);
+  const repliedThread = useMemo(() => {
+    if (scope === 'slot') {
+      const pendingAdoption = threads.find((th) => {
+        if (slotId && th.slot_id !== slotId) return false;
+        return isPendingAdoptionThread(th, th.slot_id ? slotById.get(th.slot_id) : undefined);
+      });
+      if (pendingAdoption) return pendingAdoption;
+      return (
+        threads.find((th) => th.scope === 'slot' && th.status === 'pending' && (!slotId || th.slot_id === slotId)) ??
+        null
+      );
+    }
+    return threads.find((th) => th.scope === 'master' && th.status === 'pending') ?? null;
+  }, [scope, slotId, threads, slotById]);
 
   const toggleIntent = (id: string) => {
     void hapticTap();
@@ -368,11 +383,14 @@ export function AgentEmailScreen({
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 11.8, fontWeight: 700, color: '#105A44' }}>
                 {repliedThread.status === 'replied'
-                  ? t('s5ThreadRepliedTitle', {
-                      ord: String(repliedThread.slot_ord ?? 1).padStart(2, '0'),
-                      caption: repliedThread.slot_caption || '',
-                      seq: repliedThread.new_seq ?? 2,
-                    })
+                  ? (() => {
+                      const targetSlot = repliedThread.slot_id ? slotById.get(repliedThread.slot_id) : undefined;
+                      return t('s5ThreadRepliedTitle', {
+                        ord: String(repliedThread.slot_ord ?? targetSlot?.ordinal ?? targetSlot?.ord ?? 1).padStart(2, '0'),
+                        caption: repliedThread.slot_caption || (targetSlot ? getSlotName(targetSlot) : '') || '',
+                        seq: repliedThread.new_seq ?? 2,
+                      });
+                    })()
                   : t('s5ThreadPendingTitle', { subject: repliedThread.subject })}
               </div>
               {repliedThread.summary && (
@@ -390,7 +408,10 @@ export function AgentEmailScreen({
                   pushSubScreen({
                     type: 'version-pk',
                     slotId: repliedThread.slot_id!,
-                    leftId: repliedThread.base_candidate_id || undefined,
+                    leftId:
+                      (repliedThread.slot_id ? getAdoptedChampionId(slotById.get(repliedThread.slot_id)) : null) ||
+                      repliedThread.base_candidate_id ||
+                      undefined,
                     rightId: repliedThread.new_candidate_id || undefined,
                   })
                 }

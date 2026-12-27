@@ -157,11 +157,15 @@ export class StudioTailer {
         if (previewUrl && this.opts.hydrator) {
           previewUrl = await this.opts.hydrator.hydrateMediaUrl(previewUrl);
         }
+        const resolution =
+          t.scope === 'slot' && t.slot_id && t.new_candidate_id && this.opts.studio.resolveSlotThreadCandidateState
+            ? await this.opts.studio.resolveSlotThreadCandidateState(t.project_id, t.slot_id, t.new_candidate_id)
+            : undefined;
         this.opts.emitSseEvent(undefined, {
           event: 'agent.thread_replied',
           project_id: t.project_id,
           ref_id: t.id,
-          data: { ...t, preview_url: previewUrl },
+          data: { ...t, preview_url: previewUrl, ...(resolution ? { resolution } : {}) },
         });
         if (t.scope === 'slot' && t.slot_id) {
           this.opts.emitSseEvent(undefined, {

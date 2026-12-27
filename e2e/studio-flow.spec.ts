@@ -290,6 +290,9 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
   await expect(page.locator('[data-testid^="finetune-btn-"]')).toHaveCount(0);
   await expect(page.locator('[data-testid^="comment-btn-"]')).toHaveCount(0);
 
+  // Seeded slot_01 has an unadopted v2 challenger before adoption -> shows "v2 PK" / "v2 待采纳"
+  await expect(page.getByTestId('pk-btn-slot_01')).toHaveText(/v2 (PK|待采纳|比較)/);
+
   // Tap first sticker card directly to open Screen 04 Large GIF + Fine-Tune + Comment
   await page.locator('[data-testid^="board-card-open-"]').first().click();
 
@@ -360,9 +363,14 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
   await page.getByTestId('finetune-back-btn').click();
 
   await expect(page.getByTestId('screen-board')).toBeVisible();
+  // After adopting v3 on slot_01, the card must NOT show stale "v2 PK" / "v2 待采纳" (shows neutral multi-version PK instead)
+  await expect(page.getByTestId('pk-btn-slot_01')).not.toHaveText(/v2 (PK|待采纳|比較)/);
+  await expect(page.getByTestId('pk-btn-slot_01')).toContainText('PK ·');
   await expect(page.getByTestId('board-comments-badge')).toBeVisible();
   await page.getByTestId('board-comments-btn').click();
   await expect(page.getByTestId('board-comments-modal')).toBeVisible();
+  await expect(page.getByTestId('board-comments-modal')).not.toContainText('Compare & Adopt');
+  await expect(page.getByTestId('board-comments-modal')).not.toContainText('去 PK 采纳');
   await expect(page.getByTestId('board-comments-modal')).toContainText('Make eyes brighter and smooth right ear edge');
   await page.getByTestId('send-all-comments-btn').click();
   await expect(page.getByTestId('board-comments-modal')).toBeHidden();

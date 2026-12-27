@@ -382,6 +382,7 @@ export interface AgentEmailThread {
   new_label?: string | null;
   new_ref_id?: string | null;
   preview_url?: string | null;
+  resolution?: 'pending_adoption' | 'adopted' | 'resolved' | 'missing' | null;
 }
 
 export interface AlbumMeta {

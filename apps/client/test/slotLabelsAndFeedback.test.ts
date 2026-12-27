@@ -30,11 +30,14 @@ import {
   pickUnassignedSlots,
 } from '../src/net/albumHelpers';
 import {
+  getAdoptedChampionId,
   isBatchCompleted,
   isBoardBatch,
+  isPendingAdoptionThread,
   resolveBatchStageIndex,
   resolveBoardSlotStatus,
   resolveGifPreviewUrl,
+  resolveSlotChallengerState,
   resolveSlotProgressPct,
 } from '../src/net/batchProgress';
 import {
@@ -156,7 +159,7 @@ describe('Android APK updater helpers', () => {
     expect(res.apkSizeBytes).toBe(9876543);
     expect(res.apkUrl).toContain('github.com');
     expect(res.sha256SumsUrl).toContain('SHA256SUMS.txt');
-    expect(APP_VERSION).toBe('0.1.16');
+    expect(APP_VERSION).toBe('0.1.17');
   });
 });
 
@@ -545,5 +548,134 @@ describe('Character profile derivation and persistence helpers', () => {
     expect(artStyle.description).toBe(draft.styleRules);
     expect(artStyle.line).toBe('');
     expect(artStyle.palette_hex).toEqual(['#FFF8EE']);
+  });
+});
+
+describe('Adopted vs pending-adoption challenger resolution', () => {
+  it('hides pending-adoption CTA when single delivered candidate is already adopted as champion', () => {
+    const slot = {
+      id: 'slot_sheep_01',
+      caption: '',
+      meaning_word: '跳舞',
+      champion_id: 'cand_v2',
+      candidate_count: 1,
+      champion: { id: 'cand_v2', seq: 2, status: 'ready' },
+      latest_candidate: { id: 'cand_v2', seq: 2, status: 'ready' },
+    };
+    const thread = {
+      id: 'thr_1',
+      project_id: 'p1',
+      scope: 'slot' as const,
+      slot_id: 'slot_sheep_01',
+      base_candidate_id: null,
+      base_seq: 0,
+      subject: 'Batch Generate',
+      sent_at: 1000,
+      status: 'replied' as const,
+      new_candidate_id: 'cand_v2',
+      new_seq: 2,
+    };
+
+    expect(getAdoptedChampionId(slot)).toBe('cand_v2');
+    expect(isPendingAdoptionThread(thread, slot)).toBe(false);
+    const state = resolveSlotChallengerState(slot, [thread]);
+    expect(state.pendingThread).toBeNull();
+    expect(state.showPkAction).toBe(false);
+  });
+
+  it('switches multi-version slot from pending-adoption to neutral PK after adopting challenger', () => {
+    const thread = {
+      id: 'thr_2',
+      project_id: 'p1',
+      scope: 'slot' as const,
+      slot_id: 'slot_01',
+      base_candidate_id: 'cand_v1',
+      base_seq: 1,
+      subject: 'Agent Revision',
+      sent_at: 1000,
+      status: 'replied' as const,
+      new_candidate_id: 'cand_v2',
+      new_seq: 2,
+    };
+
+    // Before adoption: v1 is champion, v2 is pending adoption
+    const beforeSlot = {
+      id: 'slot_01',
+      caption: '收到',
+      champion_id: 'cand_v1',
+      candidate_count: 2,
+      champion: { id: 'cand_v1', seq: 1, status: 'ready' },
+      latest_candidate: { id: 'cand_v2', seq: 2, status: 'ready' },
+    };
+    expect(isPendingAdoptionThread(thread, beforeSlot)).toBe(true);
+    const beforeState = resolveSlotChallengerState(beforeSlot, [thread]);
+    expect(beforeState.showPkAction).toBe(true);
+    expect(beforeState.pendingThread?.new_seq).toBe(2);
+
+    // After adopting v2: v2 is champion, v1 still exists -> neutral PK · 2 versions (no pendingThread)
+    const afterAdoptSlot = {
+      ...beforeSlot,
+      champion_id: 'cand_v2',
+      champion: { id: 'cand_v2', seq: 2, status: 'ready' },
+    };
+    expect(isPendingAdoptionThread(thread, afterAdoptSlot)).toBe(false);
+    const afterAdoptState = resolveSlotChallengerState(afterAdoptSlot, [thread]);
+    expect(afterAdoptState.showPkAction).toBe(true);
+    expect(afterAdoptState.pendingThread).toBeNull();
+    expect(afterAdoptState.versionCount).toBe(2);
+
+    // Superseded by adopting newer v3 -> v2 thread stays resolved
+    const supersededSlot = {
+      ...beforeSlot,
+      champion_id: 'cand_v3',
+      candidate_count: 3,
+      champion: { id: 'cand_v3', seq: 3, status: 'ready' },
+      latest_candidate: { id: 'cand_v3', seq: 3, status: 'ready' },
+    };
+    expect(isPendingAdoptionThread(thread, supersededSlot)).toBe(false);
+
+    // Bridge-resolved (e.g. user kept v1 in PK) -> neutral PK · 2 versions
+    expect(isPendingAdoptionThread({ ...thread, resolution: 'resolved' }, beforeSlot)).toBe(false);
+
+    // Challenger deleted (only champion v1 remains) -> hides PK CTA completely
+    const deletedSlot = {
+      id: 'slot_01',
+      caption: '收到',
+      champion_id: 'cand_v1',
+      candidate_count: 1,
+      champion: { id: 'cand_v1', seq: 1, status: 'ready' },
+      latest_candidate: { id: 'cand_v1', seq: 1, status: 'ready' },
+    };
+    expect(isPendingAdoptionThread(thread, deletedSlot)).toBe(false);
+    expect(resolveSlotChallengerState(deletedSlot, [thread]).showPkAction).toBe(false);
+  });
+
+  it('keeps single unadopted candidate actionable when champion_id is still null', () => {
+    const slot = {
+      id: 'slot_unadopted',
+      caption: '早安',
+      champion_id: null,
+      candidate_count: 1,
+      champion: null,
+      latest_candidate: { id: 'cand_v1', seq: 1, status: 'ready' },
+    };
+    const thread = {
+      id: 'thr_3',
+      project_id: 'p1',
+      scope: 'slot' as const,
+      slot_id: 'slot_unadopted',
+      base_candidate_id: null,
+      base_seq: 0,
+      subject: 'First Gen',
+      sent_at: 1000,
+      status: 'replied' as const,
+      new_candidate_id: 'cand_v1',
+      new_seq: 1,
+    };
+    expect(getAdoptedChampionId(slot)).toBeNull();
+    expect(isPendingAdoptionThread(thread, slot)).toBe(true);
+    const state = resolveSlotChallengerState(slot, [thread]);
+    expect(state.showPkAction).toBe(true);
+    expect(state.pendingThread?.new_seq).toBe(1);
   });
 });

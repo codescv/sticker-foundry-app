@@ -1,4 +1,4 @@
-import type { BatchSummary, SlotCandidate, StickerSlot } from './types';
+import type { AgentEmailThread, BatchSummary, SlotCandidate, StickerSlot } from './types';
 
 const TERMINAL_BATCH_STATES = new Set([
   'succeeded',
@@ -214,4 +214,136 @@ export function resolveGifPreviewUrl(
     if (isHydratedMediaUrl(url)) return url;
   }
   return undefined;
+}
+
+/**
+ * Returns the slot's explicitly adopted champion candidate ID (never falling back to an unadopted
+ * `latest_candidate` or `awaiting_picks` entry).
+ */
+export function getAdoptedChampionId(
+  slot?: Pick<StickerSlot, 'champion_id' | 'champion_candidate_id' | 'champion'> | null,
+): string | null {
+  if (!slot) return null;
+  const raw = slot.champion_id || slot.champion_candidate_id || slot.champion?.id || null;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return trimmed || null;
+}
+
+/**
+ * Returns true ONLY when a replied slot Agent thread still represents an unadopted challenger
+ * candidate waiting for user review/adoption.
+ *
+ * Returns false once the candidate has been adopted as champion (e.g. automatic first-time adoption
+ * or manual Version PK adoption), superseded by a newer champion, decided in PK, rejected, or deleted.
+ */
+export function isPendingAdoptionThread(
+  thread: Pick<AgentEmailThread, 'scope' | 'status' | 'slot_id' | 'new_candidate_id' | 'new_seq' | 'resolution'>,
+  slot?: Pick<
+    StickerSlot,
+    'id' | 'champion_id' | 'champion_candidate_id' | 'champion' | 'latest_candidate' | 'candidate_count' | 'candidates'
+  > | null,
+): boolean {
+  if (thread.scope !== 'slot' || thread.status !== 'replied') return false;
+  if (!thread.slot_id || !thread.new_candidate_id) return false;
+  if (!slot || slot.id !== thread.slot_id) return false;
+
+  // Authoritative resolution computed by Bridge against live Studio DB (adopted / resolved / missing).
+  if (thread.resolution && thread.resolution !== 'pending_adoption') {
+    return false;
+  }
+
+  const adoptedId = getAdoptedChampionId(slot);
+  if (adoptedId && thread.new_candidate_id === adoptedId) {
+    return false;
+  }
+
+  // If the current adopted champion is already at or newer than the thread's candidate, never show "pending adoption".
+  if (
+    typeof slot.champion?.seq === 'number' &&
+    typeof thread.new_seq === 'number' &&
+    slot.champion.seq >= thread.new_seq
+  ) {
+    return false;
+  }
+
+  // If the full candidates list is present, verify the thread's candidate still exists and is neither champion nor rejected.
+  if (Array.isArray(slot.candidates)) {
+    const match = slot.candidates.find((c) => c.id === thread.new_candidate_id);
+    if (!match) return false;
+    if (match.is_champion) return false;
+    const st = (match.status || match.state || '').trim().toLowerCase();
+    if (st === 'rejected') return false;
+  }
+
+  // When candidate count is explicitly known and <= 1 with an adopted champion, the only candidate IS the champion.
+  const hasExplicitCount = typeof slot.candidate_count === 'number' || Array.isArray(slot.candidates);
+  const candCount = Math.max(slot.candidate_count ?? 0, slot.candidates?.length ?? 0);
+  if (hasExplicitCount) {
+    if (candCount <= 0) return false;
+    if (candCount <= 1 && Boolean(adoptedId)) return false;
+  }
+
+  // If the highest remaining candidate seq is older than thread.new_seq, the delivered candidate was deleted.
+  if (
+    typeof slot.latest_candidate?.seq === 'number' &&
+    typeof thread.new_seq === 'number' &&
+    slot.latest_candidate.seq < thread.new_seq
+  ) {
+    return false;
+  }
+
+  if (slot.latest_candidate?.id === thread.new_candidate_id) {
+    const latestSt = (slot.latest_candidate.status || slot.latest_candidate.state || '').trim().toLowerCase();
+    if (latestSt === 'rejected') return false;
+  }
+
+  return true;
+}
+
+export interface SlotChallengerState {
+  adoptedChampionId: string | null;
+  pendingThread: AgentEmailThread | null;
+  hasMultiVersions: boolean;
+  showPkAction: boolean;
+  versionCount: number;
+}
+
+/**
+ * Resolves the Board card's Version PK / "pending adoption" CTA state for a slot.
+ * Ensures already-adopted single-version slots hide the CTA completely, and already-adopted
+ * multi-version slots display the neutral multi-version PK button rather than "v{seq} 待采纳".
+ */
+export function resolveSlotChallengerState(
+  slot: Pick<
+    StickerSlot,
+    | 'id'
+    | 'champion_id'
+    | 'champion_candidate_id'
+    | 'champion'
+    | 'latest_candidate'
+    | 'candidate_count'
+    | 'candidates'
+    | 'has_unread_challenger'
+  >,
+  threads: readonly AgentEmailThread[],
+): SlotChallengerState {
+  const adoptedChampionId = getAdoptedChampionId(slot);
+  const pendingThread =
+    threads.find((th) => th.slot_id === slot.id && isPendingAdoptionThread(th, slot)) ?? null;
+  const hasExplicitCount = typeof slot.candidate_count === 'number' || Array.isArray(slot.candidates);
+  const candCount = Math.max(slot.candidate_count ?? 0, slot.candidates?.length ?? 0);
+  const hasMultiVersions = candCount > 1;
+  const hasUnreadChallenger = Boolean(
+    slot.has_unread_challenger && (!adoptedChampionId || !hasExplicitCount || candCount > 1),
+  );
+  const showPkAction = Boolean(pendingThread || hasUnreadChallenger || hasMultiVersions);
+  const versionCount = Math.max(2, candCount || 2);
+  return {
+    adoptedChampionId,
+    pendingThread,
+    hasMultiVersions,
+    showPkAction,
+    versionCount,
+  };
 }

@@ -53,6 +53,7 @@ interface StudioState {
 
 // Coalesced refresh timers prevent SSE event bursts from firing redundant RPC waves.
 let slotsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let slotsRefreshNeedsThreads = false;
 let masterRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let fullRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -61,6 +62,7 @@ function clearCoalescedTimers() {
     clearTimeout(slotsRefreshTimer);
     slotsRefreshTimer = null;
   }
+  slotsRefreshNeedsThreads = false;
   if (masterRefreshTimer) {
     clearTimeout(masterRefreshTimer);
     masterRefreshTimer = null;
@@ -231,7 +233,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   async refreshThreads(pidArg) {
     const pid = pidArg ?? get().activeProjectId;
     if (!pid) return;
-    const threads = await getRuntime().api.getAgentThreads(pid).catch(() => get().threads);
+    const threads = await getRuntime().api.getAgentThreads(pid).catch(() => null);
+    if (!threads || (get().activeProjectId && get().activeProjectId !== pid)) return;
     set({ threads });
   },
 
@@ -391,13 +394,34 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
 
       case 'slot.updated':
+      case 'slot.deleted':
+      case 'slot.promoted':
+      case 'slot.pk_verdict':
+      case 'slot.pk_undone':
       case 'comment.created':
       case 'comment.updated':
       case 'comment.deleted': {
+        if (
+          evt.event === 'slot.promoted' ||
+          evt.event === 'slot.pk_verdict' ||
+          evt.event === 'slot.pk_undone' ||
+          evt.event === 'slot.deleted' ||
+          (evt.event === 'slot.updated' &&
+            (typeof data.deleted_candidate_id === 'string' ||
+              typeof data.champion_id === 'string' ||
+              typeof data.candidate_id === 'string'))
+        ) {
+          slotsRefreshNeedsThreads = true;
+        }
         if (slotsRefreshTimer) clearTimeout(slotsRefreshTimer);
         slotsRefreshTimer = setTimeout(() => {
+          const refreshThreadsToo = slotsRefreshNeedsThreads;
+          slotsRefreshNeedsThreads = false;
           slotsRefreshTimer = null;
           void get().refreshSlotsOnly();
+          if (refreshThreadsToo) {
+            void get().refreshThreads();
+          }
         }, 250);
         break;
       }

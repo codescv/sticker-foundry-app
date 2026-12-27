@@ -248,6 +248,9 @@ export const AgentEmailResSchema = z.object({
 });
 export type AgentEmailRes = z.infer<typeof AgentEmailResSchema>;
 
+export const AgentThreadResolutionSchema = z.enum(['pending_adoption', 'adopted', 'resolved', 'missing']);
+export type AgentThreadResolution = z.infer<typeof AgentThreadResolutionSchema>;
+
 export const AgentThreadDtoSchema = z.object({
   id: z.string(),
   project_id: z.string(),
@@ -268,6 +271,7 @@ export const AgentThreadDtoSchema = z.object({
   new_label: z.string().nullable().optional(),
   new_ref_id: z.string().nullable().optional(),
   preview_url: z.string().nullable().optional(),
+  resolution: AgentThreadResolutionSchema.nullable().optional(),
 });
 export type AgentThreadDto = z.infer<typeof AgentThreadDtoSchema>;
 
