@@ -61,9 +61,13 @@ export const en: I18nDict = {
   // QR Scanner Modal
   qrTitle: 'Scan Pairing QR',
   qrHint: 'Align the pairing QR code inside the frame',
-  qrPickGallery: 'Choose QR from Gallery',
-  qrCameraDenied: 'Camera permission denied. Use gallery decode or manual entry.',
-  qrCameraUnavailable: 'Live camera unavailable. Choose a QR image or enter manually.',
+  qrStartingCamera: 'Starting camera…',
+  qrRetryCamera: 'Retry Camera',
+  qrTakePhoto: 'Take Photo',
+  qrDecoding: 'Decoding…',
+  qrPickGallery: 'From Gallery',
+  qrCameraDenied: 'Camera permission denied. Try Take Photo, Gallery, or manual entry.',
+  qrCameraUnavailable: 'Live preview unavailable. Try Take Photo, Gallery, or manual entry.',
   qrNotFound: 'No valid QR code found in the selected image',
   qrInvalidPayload: 'Invalid QR code. Expected an sfpair:// pairing link.',
 

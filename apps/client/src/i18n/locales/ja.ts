@@ -61,9 +61,13 @@ export const ja: I18nDict = {
   // QR Scanner Modal
   qrTitle: 'ペアリングQRをスキャン',
   qrHint: '枠内にQRコードを合わせてください',
-  qrPickGallery: 'アルバムからQRを選択',
-  qrCameraDenied: 'カメラ権限がありません。アルバム読み込みまたは手動入力をご利用ください。',
-  qrCameraUnavailable: 'カメラを起動できません。アルバムまたは手動入力をご利用ください。',
+  qrStartingCamera: 'カメラを起動中…',
+  qrRetryCamera: 'カメラを再試行',
+  qrTakePhoto: '撮影して読取',
+  qrDecoding: '解析中…',
+  qrPickGallery: 'アルバム読取',
+  qrCameraDenied: 'カメラ権限がありません。撮影読取・アルバムまたは手動入力をご利用ください。',
+  qrCameraUnavailable: 'ライブカメラを起動できません。撮影読取・アルバムまたは手動入力をご利用ください。',
   qrNotFound: '画像から有効なQRコードを検出できませんでした',
   qrInvalidPayload: '無効なQR形式です（sfpair:// リンクが必要）',
 

@@ -59,9 +59,13 @@ export const zhCN = {
   // QR Scanner Modal
   qrTitle: '扫描配对二维码',
   qrHint: '请将终端或桌面端的配对二维码放入框内',
-  qrPickGallery: '从相册选择二维码',
-  qrCameraDenied: '未授予相机权限，可使用相册识别或手动输入',
-  qrCameraUnavailable: '当前设备无法打开实时相机，请使用相册或手动输入',
+  qrStartingCamera: '正在启动相机…',
+  qrRetryCamera: '重新开启相机',
+  qrTakePhoto: '拍照扫码',
+  qrDecoding: '识别中…',
+  qrPickGallery: '相册识别',
+  qrCameraDenied: '未授予相机权限，可尝试拍照扫码、相册识别或手动输入',
+  qrCameraUnavailable: '实时预览未开启，可使用拍照扫码、相册识别或手动输入',
   qrNotFound: '未在图片中识别到有效配对二维码',
   qrInvalidPayload: '二维码格式无效，需要 sfpair:// 配对链接',
 

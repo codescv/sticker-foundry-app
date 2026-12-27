@@ -11,36 +11,80 @@ interface QrScannerModalProps {
   onScanned: (link: ParsedPairingLink) => void;
 }
 
+type CameraStatus = 'starting' | 'ready' | 'denied' | 'unavailable';
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (err && typeof err === 'object' && 'name' in err) {
+    const name = String((err as { name?: unknown }).name ?? '');
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+      return true;
+    }
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /permission|denied|not allowed|not authorized/i.test(msg);
+}
+
+async function openCameraStream(): Promise<MediaStream> {
+  const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+  if (!mediaDevices?.getUserMedia) {
+    throw new Error('getUserMedia unavailable');
+  }
+  try {
+    return await mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false,
+    });
+  } catch (err) {
+    if (isPermissionDeniedError(err)) throw err;
+    // Fallback for OEM Android cameras that reject preferred facingMode/resolution constraints.
+    return await mediaDevices.getUserMedia({ video: true, audio: false });
+  }
+}
+
 export function QrScannerModal({ open, onClose, onScanned }: QrScannerModalProps) {
   const t = useT();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onScannedRef = useRef(onScanned);
+  const tRef = useRef(t);
+  onScannedRef.current = onScanned;
+  tRef.current = t;
+
+  const [camState, setCamState] = useState<CameraStatus>('starting');
   const [errorMsg, setErrorMsg] = useState<string>('');
-  const [cameraActive, setCameraActive] = useState(false);
+  const [picking, setPicking] = useState<'camera' | 'gallery' | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     let stream: MediaStream | null = null;
     let timerId: ReturnType<typeof setInterval> | null = null;
+    let scanningFrame = false;
 
     const start = async () => {
+      setCamState('starting');
       setErrorMsg('');
-      const granted = await ensureCameraPermission();
+
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        if (!cancelled) {
+          setCamState('unavailable');
+          setErrorMsg(tRef.current('qrCameraUnavailable'));
+        }
+        return;
+      }
+
+      // Best-effort native camera permission pre-request; always proceed to getUserMedia so
+      // Android WebView's BridgeWebChromeClient.onPermissionRequest can also prompt natively.
+      await ensureCameraPermission().catch(() => false);
       if (cancelled) return;
-      if (!granted) {
-        setErrorMsg(t('qrCameraDenied'));
-        return;
-      }
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setErrorMsg(t('qrCameraUnavailable'));
-        return;
-      }
+
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
-          audio: false,
-        });
+        stream = await openCameraStream();
         if (cancelled) {
           stream.getTracks().forEach((tr) => tr.stop());
           return;
@@ -48,30 +92,41 @@ export function QrScannerModal({ open, onClose, onScanned }: QrScannerModalProps
         const video = videoRef.current;
         if (video) {
           video.srcObject = stream;
-          await video.play();
-          setCameraActive(true);
+          await video.play().catch(() => undefined);
         }
+        if (cancelled) return;
+        setCamState('ready');
+
         const decodeOpts = { allowLocalHttp: isLocalDevContext() };
         timerId = setInterval(() => {
           const v = videoRef.current;
           const c = canvasRef.current;
-          if (!v || !c || v.readyState < 2) return;
+          if (cancelled || scanningFrame || !v || !c || v.readyState < 2 || v.videoWidth <= 0) return;
+          scanningFrame = true;
           void decodeQrFromSource(v, c)
             .then((raw) => {
               if (!raw || cancelled) return;
               const parsed = parsePairingUri(raw, decodeOpts);
               if (parsed) {
                 cancelled = true;
-                onScanned(parsed);
+                onScannedRef.current(parsed);
               } else {
-                setErrorMsg(t('qrInvalidPayload'));
+                setErrorMsg(tRef.current('qrInvalidPayload'));
               }
             })
-            .catch(() => undefined);
-        }, 320);
-      } catch {
-        if (!cancelled) {
-          setErrorMsg(t('qrCameraUnavailable'));
+            .catch(() => undefined)
+            .finally(() => {
+              scanningFrame = false;
+            });
+        }, 150);
+      } catch (err) {
+        if (cancelled) return;
+        if (isPermissionDeniedError(err)) {
+          setCamState('denied');
+          setErrorMsg(tRef.current('qrCameraDenied'));
+        } else {
+          setCamState('unavailable');
+          setErrorMsg(tRef.current('qrCameraUnavailable'));
         }
       }
     };
@@ -79,20 +134,25 @@ export function QrScannerModal({ open, onClose, onScanned }: QrScannerModalProps
     void start();
     return () => {
       cancelled = true;
-      setCameraActive(false);
       if (timerId) clearInterval(timerId);
       if (stream) {
         stream.getTracks().forEach((tr) => tr.stop());
       }
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = null;
+      }
     };
-  }, [open, onScanned, t]);
+  }, [open, retryNonce]);
 
   if (!open) return null;
 
-  const handleGalleryPick = async () => {
+  const handleImagePick = async (source: 'camera' | 'gallery') => {
+    if (picking) return;
     setErrorMsg('');
+    setPicking(source);
     try {
-      const files = await pickImages(1, { source: 'gallery' });
+      const files = await pickImages(1, { source });
       const file = files[0];
       if (!file) return;
       const raw = await decodeQrFromBlob(file);
@@ -105,9 +165,15 @@ export function QrScannerModal({ open, onClose, onScanned }: QrScannerModalProps
         setErrorMsg(t('qrInvalidPayload'));
         return;
       }
-      onScanned(parsed);
-    } catch {
-      setErrorMsg(t('qrNotFound'));
+      onScannedRef.current(parsed);
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        setErrorMsg(t('qrCameraDenied'));
+      } else {
+        setErrorMsg(t('qrNotFound'));
+      }
+    } finally {
+      setPicking(null);
     }
   };
 
@@ -145,33 +211,65 @@ export function QrScannerModal({ open, onClose, onScanned }: QrScannerModalProps
             background: '#1E1A18',
           }}
         >
+          {/* Always keep video mounted and visible so Android WebView renders & plays MediaStream reliably */}
           <video
             ref={videoRef}
             playsInline
             muted
+            autoPlay
             style={{
               width: '100%',
               height: '100%',
               objectFit: 'cover',
-              display: cameraActive ? 'block' : 'none',
+              display: 'block',
             }}
           />
-          {!cameraActive && (
-            <div style={{ color: '#EFE9DF', textAlign: 'center', padding: 20 }}>
+          {camState !== 'ready' && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 10,
+                padding: 20,
+                textAlign: 'center',
+                color: '#EFE9DF',
+                background: 'rgba(30, 26, 24, 0.72)',
+              }}
+            >
               <Icon name="camera" size={32} color="#EFE9DF" />
-              <div style={{ marginTop: 10, fontSize: 12.5 }}>{t('qrHint')}</div>
+              <div style={{ fontSize: 12.5 }}>
+                {camState === 'starting' ? t('qrStartingCamera') : t('qrHint')}
+              </div>
+              {(camState === 'denied' || camState === 'unavailable') && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ height: 34, padding: '0 14px', fontSize: 12.5 }}
+                  onClick={() => setRetryNonce((n) => n + 1)}
+                  data-testid="qr-retry-camera-btn"
+                >
+                  <Icon name="refresh" size={14} color="var(--persimmon)" />
+                  <span>{t('qrRetryCamera')}</span>
+                </button>
+              )}
             </div>
           )}
-          <div
-            style={{
-              position: 'absolute',
-              inset: '18%',
-              border: '2px solid var(--persimmon)',
-              borderRadius: 18,
-              pointerEvents: 'none',
-              boxShadow: '0 0 0 999px rgba(0, 0, 0, 0.25)',
-            }}
-          />
+          {camState === 'ready' && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: '18%',
+                border: '2px solid var(--persimmon)',
+                borderRadius: 18,
+                pointerEvents: 'none',
+                boxShadow: '0 0 0 999px rgba(0, 0, 0, 0.25)',
+              }}
+            />
+          )}
           <canvas ref={canvasRef} style={{ display: 'none' }} />
         </div>
 
@@ -182,16 +280,28 @@ export function QrScannerModal({ open, onClose, onScanned }: QrScannerModalProps
           </div>
         )}
 
-        <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ marginTop: 14, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           <button
             type="button"
             className="btn btn-secondary"
             style={{ width: '100%' }}
-            onClick={() => void handleGalleryPick()}
+            disabled={picking !== null}
+            onClick={() => void handleImagePick('camera')}
+            data-testid="qr-take-photo-btn"
+          >
+            <Icon name="camera" size={16} color="var(--persimmon)" />
+            <span>{picking === 'camera' ? t('qrDecoding') : t('qrTakePhoto')}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ width: '100%' }}
+            disabled={picking !== null}
+            onClick={() => void handleImagePick('gallery')}
             data-testid="qr-pick-gallery-btn"
           >
             <Icon name="image" size={16} color="var(--persimmon)" />
-            <span>{t('qrPickGallery')}</span>
+            <span>{picking === 'gallery' ? t('qrDecoding') : t('qrPickGallery')}</span>
           </button>
         </div>
       </div>

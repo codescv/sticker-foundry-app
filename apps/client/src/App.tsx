@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { FloatingDock } from './components/FloatingDock';
 import { HostConfirmModal } from './components/HostConfirmModal';
@@ -124,6 +124,18 @@ export function App() {
     }
   };
 
+  const handleQrClose = useCallback(() => {
+    setQrModalOpen(false);
+  }, [setQrModalOpen]);
+
+  const handleQrScanned = useCallback(
+    (link: ParsedPairingLink) => {
+      setQrModalOpen(false);
+      setPendingHostConfirm(link);
+    },
+    [setQrModalOpen, setPendingHostConfirm],
+  );
+
   const topSub = subStack.length > 0 ? subStack[subStack.length - 1] : null;
 
   return (
@@ -206,11 +218,8 @@ export function App() {
       {/* Global Pairing Modals */}
       <QrScannerModal
         open={qrModalOpen}
-        onClose={() => setQrModalOpen(false)}
-        onScanned={(link) => {
-          setQrModalOpen(false);
-          setPendingHostConfirm(link);
-        }}
+        onClose={handleQrClose}
+        onScanned={handleQrScanned}
       />
 
       <HostConfirmModal

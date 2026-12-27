@@ -8,7 +8,7 @@ const __dirname = path.dirname(__filename);
 const CLIENT_ROOT = path.resolve(__dirname, '..');
 
 const EXPECTED_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https: wss:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'";
 
 function extractCspMeta(html: string): string | null {
   const match =
