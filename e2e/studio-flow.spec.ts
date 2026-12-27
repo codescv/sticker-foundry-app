@@ -372,12 +372,65 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
   await expect(page.getByTestId('board-comments-modal')).not.toContainText('Compare & Adopt');
   await expect(page.getByTestId('board-comments-modal')).not.toContainText('去 PK 采纳');
   await expect(page.getByTestId('board-comments-modal')).toContainText('Make eyes brighter and smooth right ear edge');
+  await expect(page.getByTestId('global-comment-input')).toBeVisible();
+  await expect(page.getByTestId('modify-all-checkbox')).toHaveAttribute('aria-checked', 'false');
+
+  // Add a global comment applying to the pending commented stickers (without Modify All)
+  await page.getByTestId('global-comment-input').fill('Use slightly warmer lighting across pending edits');
   await page.getByTestId('send-all-comments-btn').click();
   await expect(page.getByTestId('board-comments-modal')).toBeHidden();
 
-  // Verify fake backend dispatch wrapper captured the consolidated batch request
+  // Verify fake backend dispatch wrapper captured both per-slot comment and global comment for target stickers
   await expect
-    .poll(() => existsSync(stack.emailLogPath) && readFileSync(stack.emailLogPath, 'utf8').includes('Make eyes brighter'))
+    .poll(() => {
+      if (!existsSync(stack.emailLogPath)) return false;
+      const log = readFileSync(stack.emailLogPath, 'utf8');
+      return (
+        log.includes('Make eyes brighter') &&
+        log.includes('Use slightly warmer lighting across pending edits') &&
+        log.includes('Global Comment for Target Stickers')
+      );
+    })
+    .toBe(true);
+
+  // Re-open comments inbox with 0 remaining open comments and test Modify All (including uncommented stickers)
+  await page.getByTestId('board-comments-btn').click();
+  await expect(page.getByTestId('board-comments-modal')).toBeVisible();
+  await expect(page.getByTestId('send-all-comments-btn')).toBeDisabled();
+
+  // Typing a global comment without Modify All keeps button disabled and shows guidance hint
+  await page.getByTestId('global-comment-input').fill('Enlarge character by 10% across every sticker');
+  await expect(page.getByTestId('batch-comments-hint')).toBeVisible();
+  await expect(page.getByTestId('send-all-comments-btn')).toBeDisabled();
+
+  // Checking Modify All enables submitting all stickers (including those without comments)
+  await page.getByTestId('modify-all-checkbox').click();
+  await expect(page.getByTestId('modify-all-checkbox')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('batch-comments-hint')).toHaveCount(0);
+  await expect(page.getByTestId('send-all-comments-btn')).toBeEnabled();
+
+  // Clearing global comment while Modify All is checked disables submit and prompts for global comment
+  await page.getByTestId('global-comment-input').fill('');
+  await expect(page.getByTestId('batch-comments-hint')).toBeVisible();
+  await expect(page.getByTestId('send-all-comments-btn')).toBeDisabled();
+
+  // Refill global comment and dispatch Modify All across every sticker
+  await page.getByTestId('global-comment-input').fill('Enlarge character by 10% across every sticker');
+  await expect(page.getByTestId('send-all-comments-btn')).toBeEnabled();
+  await page.getByTestId('send-all-comments-btn').click();
+  await expect(page.getByTestId('board-comments-modal')).toBeHidden();
+  await expect(page.getByTestId('agent-batch-banner')).toBeVisible();
+
+  await expect
+    .poll(() => {
+      if (!existsSync(stack.emailLogPath)) return false;
+      const log = readFileSync(stack.emailLogPath, 'utf8');
+      return (
+        log.includes('Global Comment for ALL Stickers') &&
+        log.includes('Enlarge character by 10% across every sticker') &&
+        log.includes('slot_04')
+      );
+    })
     .toBe(true);
 
   // 7. Screen 06 Export Album Manager + Auto-Pick Unassigned Create + 1-Click WeChat Art & Copy + Edit + ZIP

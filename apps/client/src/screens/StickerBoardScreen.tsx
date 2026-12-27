@@ -4,6 +4,7 @@ import { Icon } from '../components/Icons';
 import { SwipeDismissBanner } from '../components/SwipeDismissBanner';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
+import { resolveBatchCommentsPlan } from '../net/batchComments';
 import {
   getAdoptedChampionId,
   isBatchCompleted,
@@ -64,14 +65,43 @@ export function StickerBoardScreen() {
 
   const [filter, setFilter] = useState<BoardFilter>('all');
 
-  // Header pending comments inbox + 1-tap send-all modal
+  // Header pending comments inbox + global comment + modify-all modal
   const [inboxOpen, setInboxOpen] = useState(false);
   const [inboxLoading, setInboxLoading] = useState(false);
   const [inboxComments, setInboxComments] = useState<SlotCommentWithSlot[]>([]);
+  const [deletingCommentIds, setDeletingCommentIds] = useState<Set<string>>(() => new Set());
+  const deletingCommentIdsRef = useRef<Set<string>>(new Set());
+  const inboxFetchSeqRef = useRef(0);
+  const activeProjectIdRef = useRef(activeProjectId);
+  activeProjectIdRef.current = activeProjectId;
+  const [globalComment, setGlobalComment] = useState('');
+  const [applyAllSlots, setApplyAllSlots] = useState(false);
   const [sendingBatchComments, setSendingBatchComments] = useState(false);
   const sendBatchLockRef = useRef(false);
   const [confirmCancelKind, setConfirmCancelKind] = useState<'batch' | 'agent' | null>(null);
   const [cancellingTask, setCancellingTask] = useState(false);
+
+  useEffect(() => {
+    inboxFetchSeqRef.current += 1;
+    deletingCommentIdsRef.current.clear();
+    setDeletingCommentIds(new Set());
+    setInboxOpen(false);
+    setInboxLoading(false);
+    setInboxComments([]);
+    setGlobalComment('');
+    setApplyAllSlots(false);
+  }, [activeProjectId]);
+
+  const batchPlan = useMemo(
+    () =>
+      resolveBatchCommentsPlan({
+        slots,
+        comments: inboxComments,
+        globalComment,
+        applyAll: applyAllSlots,
+      }),
+    [slots, inboxComments, globalComment, applyAllSlots],
+  );
 
   const pendingSlotThreads = useMemo(
     () => threads.filter((th) => th.scope === 'slot' && th.status === 'pending'),
@@ -174,7 +204,17 @@ export function StickerBoardScreen() {
 
   const activeStageIdx = latestBatch ? resolveBatchStageIndex(latestBatch, slots) : 0;
 
+  const closeCommentsInbox = () => {
+    if (sendingBatchComments) return;
+    inboxFetchSeqRef.current += 1;
+    setInboxLoading(false);
+    setInboxOpen(false);
+  };
+
   const handleDeleteComment = async (commentId: string, slotId: string) => {
+    if (sendingBatchComments || deletingCommentIdsRef.current.has(commentId)) return;
+    deletingCommentIdsRef.current.add(commentId);
+    setDeletingCommentIds(new Set(deletingCommentIdsRef.current));
     try {
       await getRuntime().api.deleteComment(commentId);
       setInboxComments((prev) => prev.filter((c) => c.id !== commentId));
@@ -183,51 +223,89 @@ export function StickerBoardScreen() {
       void refreshSlotsOnly(activeProjectId ?? undefined);
     } catch (err) {
       showToast(errorText(err, t), 'danger');
+    } finally {
+      deletingCommentIdsRef.current.delete(commentId);
+      setDeletingCommentIds(new Set(deletingCommentIdsRef.current));
     }
   };
 
   const openCommentsInbox = async () => {
     void hapticTap();
+    const reqSeq = ++inboxFetchSeqRef.current;
+    const reqPid = activeProjectId;
+    setApplyAllSlots(false);
     setInboxOpen(true);
     setInboxLoading(true);
     try {
       const candidateSlots = slots.filter((s) => (s.open_comments ?? 0) > 0);
+      let failedCount = 0;
       const fetched = await Promise.all(
         candidateSlots.map(async (slot) => {
-          const list = await getRuntime().api.getSlotComments(slot.id).catch(() => [] as SlotComment[]);
-          return list
-            .filter((c) => c.status === 'open')
-            .map((c): SlotCommentWithSlot => ({ ...c, slot }));
+          try {
+            const list = await getRuntime().api.getSlotComments(slot.id);
+            return list
+              .filter((c) => c.status === 'open')
+              .map((c): SlotCommentWithSlot => ({ ...c, slot }));
+          } catch {
+            failedCount += 1;
+            return [] as SlotCommentWithSlot[];
+          }
         }),
       );
+      if (inboxFetchSeqRef.current !== reqSeq || activeProjectIdRef.current !== reqPid) return;
       setInboxComments(fetched.flat());
+      if (failedCount > 0) {
+        showToast(t('errGeneric'), 'amber');
+      }
     } finally {
-      setInboxLoading(false);
+      if (inboxFetchSeqRef.current === reqSeq && activeProjectIdRef.current === reqPid) {
+        setInboxLoading(false);
+      }
     }
   };
 
   const handleSendAllCommentsToAi = async () => {
-    if (!activeProjectId || inboxComments.length === 0 || sendingBatchComments || sendBatchLockRef.current) {
+    if (!activeProjectId || !batchPlan.canSubmit || sendingBatchComments || sendBatchLockRef.current) {
       return;
     }
     sendBatchLockRef.current = true;
     setSendingBatchComments(true);
     try {
-      const slotIds = [...new Set(inboxComments.map((c) => c.slot_id))];
-      const commentIds = inboxComments.map((c) => c.id);
       await getRuntime().api.sendAgentEmail({
         project_id: activeProjectId,
         scope: 'batch_comments',
-        slot_ids: slotIds,
-        comment_ids: commentIds,
+        slot_ids: batchPlan.targetSlotIds,
+        comment_ids: batchPlan.commentIds,
+        ...(batchPlan.hasGlobalComment ? { note: batchPlan.trimmedGlobalComment } : {}),
+        ...(applyAllSlots ? { apply_all: true } : {}),
         include_current_asset: true,
       });
       void hapticSuccess();
-      showToast(
-        t('s3CommentsSentToast', { slots: slotIds.length, count: commentIds.length }),
-        'mint',
-      );
+      if (batchPlan.commentIds.length > 0 && batchPlan.hasGlobalComment) {
+        showToast(
+          t('s3CommentsWithGlobalSentToast', {
+            slots: batchPlan.targetSlotIds.length,
+            count: batchPlan.commentIds.length,
+          }),
+          'mint',
+        );
+      } else if (batchPlan.commentIds.length === 0 && batchPlan.hasGlobalComment) {
+        showToast(
+          t('s3GlobalCommentSentToast', { slots: batchPlan.targetSlotIds.length }),
+          'mint',
+        );
+      } else {
+        showToast(
+          t('s3CommentsSentToast', {
+            slots: batchPlan.targetSlotIds.length,
+            count: batchPlan.commentIds.length,
+          }),
+          'mint',
+        );
+      }
       setInboxComments([]);
+      setGlobalComment('');
+      setApplyAllSlots(false);
       setInboxOpen(false);
       await Promise.all([
         refreshSlotsOnly(activeProjectId),
@@ -678,9 +756,7 @@ export function StickerBoardScreen() {
           role="dialog"
           aria-modal="true"
           aria-label={t('s3CommentsInboxTitle')}
-          onClick={() => {
-            if (!sendingBatchComments) setInboxOpen(false);
-          }}
+          onClick={closeCommentsInbox}
         >
           <div
             className="modal-sheet"
@@ -701,7 +777,7 @@ export function StickerBoardScreen() {
                 className="icon-btn sm"
                 aria-label={t('close')}
                 disabled={sendingBatchComments}
-                onClick={() => setInboxOpen(false)}
+                onClick={closeCommentsInbox}
               >
                 <Icon name="close" size={14} />
               </button>
@@ -711,76 +787,214 @@ export function StickerBoardScreen() {
               <div style={{ padding: 24, textAlign: 'center', color: 'var(--taupe)', fontSize: 12.5 }}>
                 {t('loading')}
               </div>
-            ) : inboxComments.length === 0 ? (
-              <div className="card" style={{ padding: 22, textAlign: 'center', color: 'var(--taupe)', fontSize: 12.5 }}>
-                {t('s3CommentsEmpty')}
-              </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {inboxComments.map((item) => (
-                  <div
-                    key={item.id}
-                    className="card"
-                    style={{ padding: '10px 11px', display: 'flex', alignItems: 'flex-start', gap: 10 }}
-                    data-testid={`inbox-comment-${item.id}`}
-                  >
-                    <div
-                      className="dot-mat"
-                      style={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: 11,
-                        border: '1px solid #EAE0D2',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                      }}
+              <>
+                {/* Global Revision Comment + Modify All Stickers Toggle */}
+                <div
+                  className="card"
+                  style={{
+                    padding: '12px 13px',
+                    marginBottom: 12,
+                    borderColor: applyAllSlots || batchPlan.hasGlobalComment ? 'var(--persimmon-ring)' : 'var(--border)',
+                    background: applyAllSlots
+                      ? 'linear-gradient(180deg, #FFFDF9 0%, var(--persimmon-soft) 100%)'
+                      : 'var(--card)',
+                  }}
+                  data-testid="global-comment-card"
+                >
+                  <div className="sec-row" style={{ marginBottom: 8 }}>
+                    <span className="sec-label">
+                      <Icon name="sparkle" size={13} color="var(--persimmon)" />
+                      <span>{t('s3GlobalCommentTitle')}</span>
+                    </span>
+                    <span
+                      className={applyAllSlots && batchPlan.allSlotIds.length > 0 ? 'warn-pill num-font' : 'soft-pill num-font'}
+                      style={{ fontSize: 10.5 }}
+                      data-testid="global-comment-scope-pill"
                     >
-                      <CachedStickerImg
-                        src={getSlotThumbUrl(item.slot)}
-                        alt={getSlotName(item.slot)}
-                        style={{ width: 38, height: 38, objectFit: 'contain' }}
-                      />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink)' }}>
-                        #{String(item.slot.ordinal ?? item.slot.ord ?? 1).padStart(2, '0')} {getSlotName(item.slot)}
-                      </div>
-                      <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 3, lineHeight: 1.45, wordBreak: 'break-word' }}>
-                        {item.text}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      aria-label={t('delete')}
-                      style={{ color: 'var(--taupe-soft)', padding: 3 }}
-                      onClick={() => void handleDeleteComment(item.id, item.slot_id)}
-                      data-testid={`delete-inbox-comment-${item.id}`}
-                    >
-                      <Icon name="trash" size={14} />
-                    </button>
+                      {applyAllSlots && batchPlan.allSlotIds.length > 0
+                        ? t('s3GlobalCommentScopeAll', { count: batchPlan.targetSlotIds.length })
+                        : batchPlan.commentedSlotIds.length > 0
+                          ? t('s3GlobalCommentScopePending', { count: batchPlan.commentedSlotIds.length })
+                          : t('s3GlobalCommentScopeNone')}
+                    </span>
                   </div>
-                ))}
-              </div>
-            )}
 
-            {inboxComments.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ width: '100%', height: 46, marginTop: 14, fontSize: 14 }}
-                disabled={sendingBatchComments}
-                onClick={() => void handleSendAllCommentsToAi()}
-                data-testid="send-all-comments-btn"
-              >
-                <Icon name={sendingBatchComments ? 'spinner' : 'send'} size={15} />
-                <span>
-                  {sendingBatchComments
-                    ? t('s5Sending')
-                    : t('s3SendAllCommentsBtn', { count: inboxComments.length })}
-                </span>
-              </button>
+                  <textarea
+                    className="sf-textarea"
+                    style={{ minHeight: 74, background: '#FFFFFF' }}
+                    maxLength={4000}
+                    disabled={sendingBatchComments || batchPlan.allSlotIds.length === 0}
+                    placeholder={t('s3GlobalCommentPlaceholder')}
+                    value={globalComment}
+                    onChange={(e) => setGlobalComment(e.target.value)}
+                    data-testid="global-comment-input"
+                  />
+
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={applyAllSlots}
+                    disabled={sendingBatchComments || batchPlan.allSlotIds.length === 0}
+                    onClick={() => {
+                      void hapticTap();
+                      setApplyAllSlots((prev) => !prev);
+                    }}
+                    style={{
+                      width: '100%',
+                      marginTop: 10,
+                      padding: '9px 10px',
+                      borderRadius: 13,
+                      border: `1.2px solid ${applyAllSlots ? 'var(--persimmon-ring)' : '#E7DEC9'}`,
+                      background: applyAllSlots ? '#FFF9F5' : 'var(--washi)',
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 10,
+                      textAlign: 'left',
+                    }}
+                    data-testid="modify-all-checkbox"
+                  >
+                    <span
+                      className={`slot-check${applyAllSlots ? ' checked' : ''}`}
+                      style={{ marginTop: 1 }}
+                      aria-hidden="true"
+                    >
+                      {applyAllSlots && <Icon name="check" size={12} strokeWidth={3} />}
+                    </span>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
+                        {t('s3ModifyAllLabel')}
+                      </span>
+                      <span style={{ display: 'block', fontSize: 11.5, color: 'var(--taupe)', marginTop: 2, lineHeight: 1.4 }}>
+                        {batchPlan.allSlotIds.length > 0
+                          ? t('s3ModifyAllHint', { total: batchPlan.allSlotIds.length })
+                          : t('s3ModifyAllHintNoSlots')}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+
+                {/* Per-Sticker Pending Comments */}
+                {inboxComments.length === 0 ? (
+                  <div className="card" style={{ padding: 16, textAlign: 'center', color: 'var(--taupe)', fontSize: 12, lineHeight: 1.5 }}>
+                    {t('s3CommentsEmpty')}
+                  </div>
+                ) : (
+                  <>
+                    <div className="sec-label" style={{ marginBottom: 8 }}>
+                      {t('s3IndividualCommentsLabel', { count: inboxComments.length })}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {inboxComments.map((item) => (
+                        <div
+                          key={item.id}
+                          className="card"
+                          style={{ padding: '10px 11px', display: 'flex', alignItems: 'flex-start', gap: 10 }}
+                          data-testid={`inbox-comment-${item.id}`}
+                        >
+                          <div
+                            className="dot-mat"
+                            style={{
+                              width: 44,
+                              height: 44,
+                              borderRadius: 11,
+                              border: '1px solid #EAE0D2',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <CachedStickerImg
+                              src={getSlotThumbUrl(item.slot)}
+                              alt={getSlotName(item.slot)}
+                              style={{ width: 38, height: 38, objectFit: 'contain' }}
+                            />
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink)' }}>
+                              #{String(item.slot.ordinal ?? item.slot.ord ?? 1).padStart(2, '0')} {getSlotName(item.slot)}
+                            </div>
+                            <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 3, lineHeight: 1.45, wordBreak: 'break-word' }}>
+                              {item.text}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={t('delete')}
+                            disabled={sendingBatchComments || deletingCommentIds.has(item.id)}
+                            style={{ color: 'var(--taupe-soft)', padding: 3 }}
+                            onClick={() => void handleDeleteComment(item.id, item.slot_id)}
+                            data-testid={`delete-inbox-comment-${item.id}`}
+                          >
+                            <Icon name={deletingCommentIds.has(item.id) ? 'spinner' : 'trash'} size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                {batchPlan.disabledReason === 'need_apply_all_for_global' && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: '8px 11px',
+                      borderRadius: 12,
+                      background: 'var(--amber-soft)',
+                      border: '1px solid var(--amber-ring)',
+                      color: 'var(--amber-deep)',
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      lineHeight: 1.45,
+                    }}
+                    data-testid="batch-comments-hint"
+                  >
+                    {t('s3NeedApplyAllForGlobalHint', { total: batchPlan.allSlotIds.length })}
+                  </div>
+                )}
+
+                {batchPlan.disabledReason === 'need_global_for_all' && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: '8px 11px',
+                      borderRadius: 12,
+                      background: 'var(--amber-soft)',
+                      border: '1px solid var(--amber-ring)',
+                      color: 'var(--amber-deep)',
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      lineHeight: 1.45,
+                    }}
+                    data-testid="batch-comments-hint"
+                  >
+                    {t('s3NeedGlobalForAllHint', { uncommented: batchPlan.uncommentedTargetCount })}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ width: '100%', height: 46, marginTop: 14, fontSize: 14 }}
+                  disabled={sendingBatchComments || !batchPlan.canSubmit}
+                  onClick={() => void handleSendAllCommentsToAi()}
+                  data-testid="send-all-comments-btn"
+                >
+                  <Icon name={sendingBatchComments ? 'spinner' : 'send'} size={15} />
+                  <span>
+                    {sendingBatchComments
+                      ? t('s5Sending')
+                      : applyAllSlots && batchPlan.targetSlotIds.length > 0
+                        ? t('s3SendModifyAllBtn', { slots: batchPlan.targetSlotIds.length })
+                        : batchPlan.hasGlobalComment && batchPlan.targetSlotIds.length > 0
+                          ? t('s3SendCommentsWithGlobalBtn', { slots: batchPlan.targetSlotIds.length })
+                          : inboxComments.length > 0
+                            ? t('s3SendAllCommentsBtn', { count: inboxComments.length })
+                            : t('s3SendBatchBtnEmpty')}
+                  </span>
+                </button>
+              </>
             )}
 
             {pendingAdoptionThreads.length > 0 && (
@@ -806,8 +1020,9 @@ export function StickerBoardScreen() {
                           <button
                             type="button"
                             className="btn btn-mint btn-sm"
+                            disabled={sendingBatchComments}
                             onClick={() => {
-                              setInboxOpen(false);
+                              closeCommentsInbox();
                               pushSubScreen({
                                 type: 'version-pk',
                                 slotId: th.slot_id!,

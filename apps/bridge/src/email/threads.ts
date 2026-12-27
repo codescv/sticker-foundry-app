@@ -50,6 +50,16 @@ export class ThreadStore {
     return { ...thread };
   }
 
+  addMany(items: AgentThreadDto[]): AgentThreadDto[] {
+    if (items.length === 0) return [];
+    for (const thread of items) {
+      this.threads.unshift(thread);
+    }
+    if (this.threads.length > 500) this.threads.length = 500;
+    this.save();
+    return items.map((t) => ({ ...t }));
+  }
+
   list(projectId?: string): AgentThreadDto[] {
     const src = projectId ? this.threads.filter((t) => t.project_id === projectId) : this.threads;
     return src.map((t) => ({ ...t }));

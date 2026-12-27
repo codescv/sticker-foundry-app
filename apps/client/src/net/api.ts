@@ -647,6 +647,7 @@ export class StudioApiClient {
     slot_id?: string;
     slot_ids?: string[];
     comment_ids?: string[];
+    apply_all?: boolean;
     candidate_id?: string;
     target_ref_id?: string;
     album_id?: string;

@@ -190,8 +190,9 @@ export const AgentEmailReqSchema = z
     project_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
     scope: z.enum(['slot', 'master', 'art', 'batch_comments', 'batch_generate']),
     slot_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
-    slot_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(64).optional(),
+    slot_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(200).optional(),
     comment_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(200).optional(),
+    apply_all: z.boolean().optional(),
     candidate_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
     target_ref_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
     album_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
@@ -279,7 +280,7 @@ export const CancelAgentThreadsReqSchema = z.object({
   project_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
   scope: z.enum(['slot', 'master', 'art']).optional(),
   thread_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(200).optional(),
-  slot_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(64).optional(),
+  slot_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(200).optional(),
 });
 export type CancelAgentThreadsReq = z.infer<typeof CancelAgentThreadsReqSchema>;
 

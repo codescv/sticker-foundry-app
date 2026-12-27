@@ -2069,10 +2069,28 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     if ((m = /^\/api\/projects\/([^/]+)\/agent-handoff-brief$/.exec(pathname)) && method === 'POST') {
       const p = projects.get(m[1]);
       if (!p) return err(404, 'NOT_FOUND', `Project not found: ${m[1]}`);
-      const slotIds = Array.isArray(b.slot_ids) ? b.slot_ids.map(String) : [];
+      const slotIds = Array.isArray(b.slot_ids) ? [...new Set(b.slot_ids.map(String))] : [];
+      const extraNote = typeof b.extra_note === 'string' ? b.extra_note.trim().slice(0, 4000) : '';
       const targetSlots = slotIds.length
-        ? slotIds.map((id) => slots.get(id)).filter((s): s is MockSlot => Boolean(s))
-        : [...slots.values()].filter((s) => s.project_id === p.id);
+        ? slotIds
+            .map((id) => slots.get(id))
+            .filter((s): s is MockSlot => Boolean(s && s.project_id === p.id))
+            .sort((a, c) => a.ordinal - c.ordinal)
+        : [...slots.values()]
+            .filter((s) => s.project_id === p.id)
+            .sort((a, c) => a.ordinal - c.ordinal);
+      const items = targetSlots.map((s) => {
+        const slotComments = [...comments.values()]
+          .filter((cm) => cm.slot_id === s.id && cm.status === 'open')
+          .map((cm) => ({ id: cm.id, text: cm.text, chips: cm.chips }));
+        return {
+          slot_id: s.id,
+          ordinal: s.ordinal,
+          caption: s.caption,
+          meaning_word: s.meaning_word,
+          comments: slotComments,
+        };
+      });
       const openComments = targetSlots.flatMap((s) =>
         [...comments.values()].filter((cm) => cm.slot_id === s.id && cm.status === 'open'),
       );
@@ -2081,19 +2099,31 @@ export function createMockStudioAdapter(): MockStudioAdapter {
         targetSlots.length > 1
           ? `[${p.name}] 批量修改请求 (${targetSlots.length} 个表情 · ${openComments.length} 条评论)`
           : `[${p.name}] #${firstSlot?.ordinal ?? 1} ${firstSlot?.meaning_word || firstSlot?.caption || 'Sticker'} 修改请求`;
-      const prompt = [
+      const promptLines = [
         `# Sticker Foundry Handoff Brief — ${p.name}`,
         `- Project: ${p.name} (${p.id})`,
-        `- Target Slots: ${targetSlots.map((s) => `#${s.ordinal} ${s.meaning_word || s.caption}`).join(', ') || 'all'}`,
-        ...openComments.map((cm) => `- Comment (${cm.slot_id}): ${cm.text}`),
-      ]
-        .filter(Boolean)
-        .join('\n');
+        `- Target Slots (${targetSlots.length}): ${targetSlots.map((s) => `#${s.ordinal} ${s.meaning_word || s.caption}`).join(', ') || 'none'}`,
+      ];
+      if (extraNote) {
+        promptLines.push('', '## Global Revision Instructions', extraNote);
+      }
+      for (const it of items) {
+        promptLines.push('', `### #${it.ordinal} ${it.meaning_word || it.caption || it.slot_id} (${it.slot_id})`);
+        if (it.comments.length > 0) {
+          for (const cm of it.comments) {
+            promptLines.push(`- Comment (${it.slot_id}): ${cm.text}`);
+          }
+        } else {
+          promptLines.push('- Open Comments (0): (follow global comment)');
+        }
+      }
+      const prompt = promptLines.join('\n');
       return ok({
         project: { id: p.id, slug: p.slug, name: p.name },
         slot_count: targetSlots.length,
         comment_count: openComments.length,
         comment_ids: openComments.map((cm) => cm.id),
+        items,
         title,
         prompt,
       });

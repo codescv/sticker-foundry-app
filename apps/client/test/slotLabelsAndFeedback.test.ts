@@ -29,6 +29,7 @@ import {
   normalizeCopywriteResult,
   pickUnassignedSlots,
 } from '../src/net/albumHelpers';
+import { resolveBatchCommentsPlan } from '../src/net/batchComments';
 import {
   getAdoptedChampionId,
   isBatchCompleted,
@@ -159,7 +160,7 @@ describe('Android APK updater helpers', () => {
     expect(res.apkSizeBytes).toBe(9876543);
     expect(res.apkUrl).toContain('github.com');
     expect(res.sha256SumsUrl).toContain('SHA256SUMS.txt');
-    expect(APP_VERSION).toBe('0.1.17');
+    expect(APP_VERSION).toBe('0.1.18');
   });
 });
 
@@ -677,5 +678,113 @@ describe('Adopted vs pending-adoption challenger resolution', () => {
     const state = resolveSlotChallengerState(slot, [thread]);
     expect(state.showPkAction).toBe(true);
     expect(state.pendingThread?.new_seq).toBe(1);
+  });
+});
+
+describe('Board batch comments global note & Modify All planning', () => {
+  const sampleSlots = [
+    { id: 'slot_01', ordinal: 1 },
+    { id: 'slot_02', ordinal: 2 },
+    { id: 'slot_03', ordinal: 3 },
+    { id: 'slot_04', ordinal: 4 },
+  ];
+  const sampleComments = [
+    { id: 'c1', slot_id: 'slot_02' },
+    { id: 'c2', slot_id: 'slot_02' },
+  ];
+
+  it('targets only commented slots when applyAll is false, with or without a global comment', () => {
+    const withoutGlobal = resolveBatchCommentsPlan({
+      slots: sampleSlots,
+      comments: sampleComments,
+      globalComment: '',
+      applyAll: false,
+    });
+    expect(withoutGlobal.canSubmit).toBe(true);
+    expect(withoutGlobal.disabledReason).toBeNull();
+    expect(withoutGlobal.targetSlotIds).toEqual(['slot_02']);
+    expect(withoutGlobal.commentIds).toEqual(['c1', 'c2']);
+    expect(withoutGlobal.hasGlobalComment).toBe(false);
+
+    const withGlobal = resolveBatchCommentsPlan({
+      slots: sampleSlots,
+      comments: sampleComments,
+      globalComment: '  Slightly brighter shading  ',
+      applyAll: false,
+    });
+    expect(withGlobal.canSubmit).toBe(true);
+    expect(withGlobal.targetSlotIds).toEqual(['slot_02']);
+    expect(withGlobal.trimmedGlobalComment).toBe('Slightly brighter shading');
+    expect(withGlobal.hasGlobalComment).toBe(true);
+    expect(withGlobal.uncommentedTargetCount).toBe(0);
+  });
+
+  it('prompts to enable applyAll when global comment is typed with zero individual comments', () => {
+    const plan = resolveBatchCommentsPlan({
+      slots: sampleSlots,
+      comments: [],
+      globalComment: 'Enlarge character slightly',
+      applyAll: false,
+    });
+    expect(plan.canSubmit).toBe(false);
+    expect(plan.disabledReason).toBe('need_apply_all_for_global');
+    expect(plan.targetSlotIds).toEqual([]);
+  });
+
+  it('requires a global comment when applyAll includes uncommented slots, and enables once filled', () => {
+    const missingGlobal = resolveBatchCommentsPlan({
+      slots: sampleSlots,
+      comments: sampleComments,
+      globalComment: '   ',
+      applyAll: true,
+    });
+    expect(missingGlobal.canSubmit).toBe(false);
+    expect(missingGlobal.disabledReason).toBe('need_global_for_all');
+    expect(missingGlobal.targetSlotIds).toEqual(['slot_01', 'slot_02', 'slot_03', 'slot_04']);
+    expect(missingGlobal.uncommentedTargetCount).toBe(3);
+
+    const readyAllWithComments = resolveBatchCommentsPlan({
+      slots: sampleSlots,
+      comments: sampleComments,
+      globalComment: 'Unify outline thickness',
+      applyAll: true,
+    });
+    expect(readyAllWithComments.canSubmit).toBe(true);
+    expect(readyAllWithComments.targetSlotIds).toEqual(['slot_01', 'slot_02', 'slot_03', 'slot_04']);
+    expect(readyAllWithComments.commentIds).toEqual(['c1', 'c2']);
+
+    const readyAllZeroComments = resolveBatchCommentsPlan({
+      slots: sampleSlots,
+      comments: [],
+      globalComment: 'Add softer warm rim light',
+      applyAll: true,
+    });
+    expect(readyAllZeroComments.canSubmit).toBe(true);
+    expect(readyAllZeroComments.targetSlotIds).toEqual(['slot_01', 'slot_02', 'slot_03', 'slot_04']);
+    expect(readyAllZeroComments.commentIds).toEqual([]);
+    expect(readyAllZeroComments.uncommentedTargetCount).toBe(4);
+  });
+
+  it('allows applyAll without global comment when every slot already has a comment, and handles empty projects', () => {
+    const allCommented = resolveBatchCommentsPlan({
+      slots: sampleSlots.slice(0, 2),
+      comments: [
+        { id: 'c1', slot_id: 'slot_01' },
+        { id: 'c2', slot_id: 'slot_02' },
+      ],
+      globalComment: '',
+      applyAll: true,
+    });
+    expect(allCommented.canSubmit).toBe(true);
+    expect(allCommented.uncommentedTargetCount).toBe(0);
+
+    const noSlots = resolveBatchCommentsPlan({
+      slots: [],
+      comments: [],
+      globalComment: 'Anything',
+      applyAll: true,
+    });
+    expect(noSlots.canSubmit).toBe(false);
+    expect(noSlots.disabledReason).toBe('no_slots');
   });
 });

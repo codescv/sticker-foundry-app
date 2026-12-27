@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AgentEmailReqSchema,
+  CancelAgentThreadsReqSchema,
   CAS_OBJECT_RE,
   CLIENT_UPLOAD_OBJECT_RE,
   DEVICE_TOKEN_PREFIX,
@@ -134,5 +136,30 @@ describe('@sticker-foundry/protocol', () => {
     expect(OBJECT_RE.test(cas)).toBe(true);
     expect(OBJECT_RE.test(exp)).toBe(true);
     expect(OBJECT_RE.test('media/uploads/../etc/passwd')).toBe(false);
+  });
+
+  it('validates batch_comments with apply_all, global note, and up to 200 slot_ids', () => {
+    const manySlots = Array.from({ length: 80 }, (_, idx) => `slot_${String(idx + 1).padStart(3, '0')}`);
+    const parsed = AgentEmailReqSchema.safeParse({
+      project_id: 'proj_01',
+      scope: 'batch_comments',
+      slot_ids: manySlots,
+      comment_ids: [],
+      apply_all: true,
+      note: 'Enlarge character by 10% across all stickers',
+      include_current_asset: true,
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.apply_all).toBe(true);
+      expect(parsed.data.slot_ids).toHaveLength(80);
+    }
+
+    const cancelParsed = CancelAgentThreadsReqSchema.safeParse({
+      project_id: 'proj_01',
+      scope: 'slot',
+      slot_ids: manySlots,
+    });
+    expect(cancelParsed.success).toBe(true);
   });
 });
