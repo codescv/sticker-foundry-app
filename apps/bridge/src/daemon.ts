@@ -109,6 +109,7 @@ export class BridgeDaemon {
       agentEmail: opts.agentEmail,
       emailCmd: opts.emailCmd,
       allowCustomRecipient: opts.allowCustomRecipient,
+      logger: this.log,
     });
 
     const bridgeHandler = createBridgeRoutes({
@@ -234,7 +235,29 @@ export class BridgeDaemon {
     ws.on('message', (data) => {
       const parsed = parseEnvelope(data.toString(), LIMITS.ENGINE_MAX_FRAME_BYTES);
       if (!parsed.ok) return;
-      void this.handleFrame(ws, prevWs, parsed.envelope);
+      void this.handleFrame(ws, prevWs, parsed.envelope).catch((err: unknown) => {
+        this.log.error('unhandled error processing relay frame', {
+          type: parsed.envelope.type,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        if (parsed.envelope.type === 'rpc.req' && ws.readyState === WebSocket.OPEN) {
+          ws.send(
+            JSON.stringify(
+              makeEnvelope(
+                'rpc.res',
+                {
+                  status: 500,
+                  body: { ok: false, error: { code: 'INTERNAL', message: 'Internal bridge error' } },
+                },
+                {
+                  reply_to: parsed.envelope.id,
+                  device_id: parsed.envelope.device_id ?? 'unknown',
+                },
+              ),
+            ),
+          );
+        }
+      });
     });
 
     ws.on('error', (err) => {
@@ -344,7 +367,19 @@ export class BridgeDaemon {
       case 'rpc.req': {
         const deviceId = env.device_id ?? 'unknown';
         const reqPayload = env.payload as unknown as RpcReqPayload;
-        const resPayload = await this.dispatcher.dispatch(reqPayload, deviceId);
+        let resPayload;
+        try {
+          resPayload = await this.dispatcher.dispatch(reqPayload, deviceId);
+        } catch (err) {
+          this.log.error('rpc dispatch threw unexpectedly', {
+            path: reqPayload?.path,
+            error: err instanceof Error ? err.message : String(err),
+          });
+          resPayload = {
+            status: 500,
+            body: { ok: false, error: { code: 'INTERNAL', message: 'Internal bridge error' } },
+          };
+        }
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(
             JSON.stringify(

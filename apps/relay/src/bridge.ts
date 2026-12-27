@@ -246,7 +246,8 @@ export class Bridge {
     this.pendingClients.add(ws);
     let leg: ClientLeg | null = null;
     const timer = setTimeout(() => {
-      if (!leg) ws.close(WS_CLOSE.UNAUTHORIZED, 'auth timeout');
+      // Use GOING_AWAY (1001) on auth timeout so slow mobile networks never wipe a valid paired token.
+      if (!leg) ws.close(WS_CLOSE.GOING_AWAY, 'auth timeout');
     }, this.config.limits.authHelloTimeoutMs);
 
     ws.on('message', (data, isBinary) => {

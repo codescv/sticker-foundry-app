@@ -247,13 +247,13 @@ export async function createPassiveStudioAdapter(opts: PassiveAdapterOptions): P
         res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, error: { code: 'NOT_FOUND', message: 'Not Found' } }));
       }
-    }).catch((err: unknown) => {
+    }).catch(() => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(
           JSON.stringify({
             ok: false,
-            error: { code: 'INTERNAL_ERROR', message: err instanceof Error ? err.message : String(err) },
+            error: { code: 'INTERNAL_ERROR', message: 'Internal Studio error' },
           }),
         );
       }

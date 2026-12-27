@@ -91,6 +91,7 @@ export interface EmailSenderOptions {
   allowCustomRecipient?: boolean;
   rateLimitPerHour?: number;
   nowMs?: () => number;
+  logger?: { warn(msg: string, fields?: Record<string, unknown>): void };
 }
 
 export interface EmailSendResponse {
@@ -363,6 +364,10 @@ export class EmailSender {
           maxBuffer: 1024 * 1024,
         });
       } catch (err) {
+        // Log full execution details host-side only; never leak wrapper/tmp paths or stderr over relay.
+        this.opts.logger?.warn('EMAIL_CMD execution failed', {
+          error: err instanceof Error ? err.message : String(err),
+        });
         return {
           status: 503,
           body: {
@@ -375,7 +380,7 @@ export class EmailSender {
             },
             error: {
               code: 'EMAIL_BRIDGE_UNAVAILABLE',
-              message: `EMAIL_CMD failed: ${err instanceof Error ? err.message : String(err)}`,
+              message: 'Host email delivery failed',
               fallback_payload: {
                 subject: safeSubject,
                 body: fullBody,

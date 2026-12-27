@@ -64,7 +64,12 @@ export class MediaHydrator {
     const qs = m[3] ? new URLSearchParams(m[3]) : null;
     const kind = qs?.get('k') ?? undefined;
 
-    const asset = await this.studio.readAssetFile(projectId, sha256, kind);
+    let asset;
+    try {
+      asset = await this.studio.readAssetFile(projectId, sha256, kind);
+    } catch {
+      return rawUrl;
+    }
     if (!asset) return rawUrl;
 
     const ext = asset.filename.includes('.') ? asset.filename.slice(asset.filename.lastIndexOf('.') + 1).toLowerCase() : 'bin';
@@ -74,7 +79,11 @@ export class MediaHydrator {
 
     const pending = this.inflight.get(cacheKey);
     if (pending) {
-      return (await pending) ?? rawUrl;
+      try {
+        return (await pending) ?? rawUrl;
+      } catch {
+        return rawUrl;
+      }
     }
 
     const work = (async (): Promise<string | null> => {
@@ -110,13 +119,19 @@ export class MediaHydrator {
         const signedGet = await this.signer.signGet(ticket.object);
         this.setCached(cacheKey, { url: signedGet.url, expiresAt: signedGet.expires_at });
         return signedGet.url;
+      } catch {
+        return null;
       } finally {
         this.inflight.delete(cacheKey);
       }
     })();
 
     this.inflight.set(cacheKey, work);
-    return (await work) ?? rawUrl;
+    try {
+      return (await work) ?? rawUrl;
+    } catch {
+      return rawUrl;
+    }
   }
 
   /**
@@ -169,7 +184,11 @@ export class MediaHydrator {
       while (cursor < uniqueUrls.length) {
         const idx = cursor++;
         const url = uniqueUrls[idx];
-        resolved.set(url, await this.hydrateMediaUrl(url));
+        try {
+          resolved.set(url, await this.hydrateMediaUrl(url));
+        } catch {
+          resolved.set(url, url);
+        }
       }
     });
     await Promise.all(workers);

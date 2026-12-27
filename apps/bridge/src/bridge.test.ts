@@ -13,6 +13,7 @@ import {
   EmailSender,
   FENCE_BEGIN,
   FENCE_END,
+  MediaHydrator,
   RpcDispatcher,
   SchemaMismatchError,
   StudioDirMismatchError,
@@ -472,6 +473,146 @@ describe('@sticker-foundry/bridge security & passive invariants', () => {
     });
     expect(res3.status).toBe(429);
     expect((res3.body as any).error.code).toBe('RATE_LIMITED');
+
+    // Failing EMAIL_CMD must return generic message with zero wrapper path, /tmp path, or stderr leaked
+    const failingScript = path.join(stateDir, 'failing-mailer-secret-path.sh');
+    fs.writeFileSync(failingScript, '#!/usr/bin/env sh\necho "SENSITIVE_STDERR_DETAIL" >&2\nexit 1\n', { mode: 0o700 });
+    const hostWarnings: string[] = [];
+    const failSender = new EmailSender({
+      studio: mock,
+      threads,
+      agentEmail: 'agent@example.com',
+      emailCmd: failingScript,
+      logger: { warn: (m, f) => hostWarnings.push(`${m}:${String(f?.error ?? '')}`) },
+    });
+    const failRes = await failSender.send('dev_2', {
+      project_id: mock.defaultProjectId,
+      scope: 'slot',
+      slot_id: 'slot_02',
+      note: 'Trigger failure',
+    });
+    expect(failRes.status).toBe(503);
+    const failJson = JSON.stringify(failRes.body);
+    expect(failJson).not.toContain('failing-mailer-secret-path.sh');
+    expect(failJson).not.toContain('SENSITIVE_STDERR_DETAIL');
+    expect(failJson).not.toContain('sf-mail-');
+    expect((failRes.body as any).error.message).toBe('Host email delivery failed');
+    expect(hostWarnings.some((w) => w.includes('EMAIL_CMD execution failed'))).toBe(true);
+  });
+
+  it('never crashes on throwing signer, throwing CAS read, or throwing dispatch (degrades gracefully & replies 500)', async () => {
+    const mock = createMockStudioAdapter();
+    const stateDir = mkTmp('sf-resilience-');
+    const threads = new ThreadStore(stateDir);
+
+    // 1. Throwing signer.signPut -> hydrateMediaUrl & RpcDispatcher degrade cleanly to rawUrl
+    const throwingSigner = {
+      async signPut() {
+        throw new Error('relay sign-put 502');
+      },
+      async signGet() {
+        throw new Error('relay sign-get 502');
+      },
+    };
+    const hydratorBadSigner = new MediaHydrator(mock, throwingSigner);
+    const bridgeHandler = createBridgeRoutes({
+      studio: mock,
+      threads,
+      emailSender: new EmailSender({ studio: mock, threads }),
+      signer: throwingSigner,
+      bridgeVersion: '0.1.0',
+      isRunnerAlive: () => true,
+      isRelayConnected: () => true,
+      paidCapHourly: 0,
+      getPaidCallsLastHour: () => 0,
+      startedAtMs: Date.now(),
+    });
+    const dispBadSigner = new RpcDispatcher({ studio: mock, bridgeHandler, hydrator: hydratorBadSigner });
+    const res1 = await dispBadSigner.dispatch({ method: 'GET', path: '/api/candidates/cand_01_v1/atlas' }, 'dev_1');
+    expect(res1.status).toBe(200);
+    expect((res1.body as any).data.atlas_url).toMatch(/^\/api\/media\//);
+
+    // 2. Throwing studio.readAssetFile (ENOENT / TOO_LARGE) -> degrades cleanly to rawUrl
+    const throwingReadStudio: StudioAdapter = {
+      ...mock,
+      async readAssetFile() {
+        throw Object.assign(new Error('ENOENT: missing blob'), { code: 'ENOENT' });
+      },
+    };
+    const hydratorBadRead = new MediaHydrator(throwingReadStudio, throwingSigner);
+    const dispBadRead = new RpcDispatcher({ studio: throwingReadStudio, bridgeHandler, hydrator: hydratorBadRead });
+    const res2 = await dispBadRead.dispatch({ method: 'GET', path: '/api/candidates/cand_01_v1/atlas' }, 'dev_1');
+    expect(res2.status).toBe(200);
+    expect((res2.body as any).data.atlas_url).toMatch(/^\/api\/media\//);
+
+    // 3. Throwing studio.dispatch returns sanitized 500 (never leaks internal stack/path message)
+    const throwingDispatchStudio: StudioAdapter = {
+      ...mock,
+      async dispatch() {
+        throw new Error('SQLITE_CANTOPEN /secret/host/path/foundry.db');
+      },
+    };
+    const dispBadExec = new RpcDispatcher({ studio: throwingDispatchStudio, bridgeHandler });
+    const res3 = await dispBadExec.dispatch({ method: 'GET', path: '/api/health' }, 'dev_1');
+    expect(res3.status).toBe(500);
+    expect((res3.body as any).error.message).toBe('Internal bridge error');
+    expect(JSON.stringify(res3.body)).not.toContain('/secret/host/path');
+
+    // 4. BridgeDaemon catches unexpected dispatch rejection, sends 500 rpc.res, and stays alive
+    const mediaDir = mkTmp('sf-resilience-media-');
+    const relay = createRelay(
+      {
+        engineToken: ENGINE_TOKEN,
+        deviceHmacKey: HMAC_KEY,
+        localMediaDir: mediaDir,
+        corsOrigins: [...DEFAULT_CORS_ORIGINS],
+        trustProxy: false,
+        cloudRun: false,
+        localMode: true,
+        limits: { ...DEFAULT_LIMITS, heartbeatMs: 0, rotateAfterMs: 0 },
+      },
+      { logger: silentLogger },
+    );
+    await relay.listen(0, '127.0.0.1');
+    cleanups.push(() => relay.close());
+
+    const bridge = await startMockBridge({ relayUrl: relay.origin(), engineToken: ENGINE_TOKEN });
+    cleanups.push(() => bridge.close());
+
+    const offer = await bridge.createPairOffer('Resilience Device');
+    const pairResp = await fetch(`${relay.origin()}/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: offer.code, device: { platform: 'android' } }),
+    });
+    const paired = (await pairResp.json()) as { device_token: string };
+
+    const ws = new WebSocket(relay.origin().replace(/^http/, 'ws') + '/ws');
+    await new Promise<void>((r) => ws.once('open', () => r()));
+    cleanups.push(() => ws.close());
+    const authOkP = nextWsFrame(ws, (e) => e.type === 'auth.ok');
+    ws.send(JSON.stringify(makeEnvelope('auth.hello', { device_token: paired.device_token })));
+    await authOkP;
+
+    // Monkey-patch dispatcher.dispatch once to reject unexpectedly -> daemon MUST return 500 rpc.res & stay alive
+    const origDispatch = bridge.daemon.dispatcher.dispatch.bind(bridge.daemon.dispatcher);
+    let injected = false;
+    bridge.daemon.dispatcher.dispatch = async (req, devId) => {
+      if (!injected) {
+        injected = true;
+        throw new Error('boom internal crash attempt');
+      }
+      return origDispatch(req, devId);
+    };
+
+    const crashRes = await rpcCall(ws, { method: 'GET', path: '/api/health' });
+    expect(crashRes.status).toBe(500);
+    expect(crashRes.body.error.code).toBe('INTERNAL');
+    expect(crashRes.body.error.message).toBe('Internal bridge error');
+
+    // Subsequent RPC succeeds (daemon survived!)
+    const okRes = await rpcCall(ws, { method: 'GET', path: '/api/health' });
+    expect(okRes.status).toBe(200);
   });
 
   it('runs complete 6-screen flow end-to-end across real Relay + startMockBridge (pairing, media hydration, from-media, accept-top, atlas/fork, email->reply->PK, signed ZIP)', async () => {

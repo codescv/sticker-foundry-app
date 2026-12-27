@@ -509,4 +509,13 @@ describe('@sticker-foundry/relay', () => {
     await gcs.put(`media/cas/p1/${sha}.png`, Buffer.from('abc'), 'image/png');
     expect(await gcs.exists(`media/cas/p1/${sha}.png`)).toBe(true);
   });
+
+  it('closes slow auth.hello timeout with GOING_AWAY (1001) instead of UNAUTHORIZED (4401)', async () => {
+    const { origin } = await startRelay({}, { authHelloTimeoutMs: 80 });
+    const ws = new WebSocket(origin.replace(/^http/, 'ws') + '/ws');
+    await new Promise<void>((r) => ws.once('open', () => r()));
+    const closed = await waitClose(ws);
+    expect(closed.code).toBe(WS_CLOSE.GOING_AWAY);
+    expect(closed.reason).toBe('auth timeout');
+  });
 });

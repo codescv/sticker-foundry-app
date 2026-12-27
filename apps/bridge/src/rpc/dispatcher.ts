@@ -205,16 +205,18 @@ export class RpcDispatcher {
       }
     } catch (err) {
       const e = err as { status?: number; code?: string; message?: string };
-      return errorRes(
-        typeof e.status === 'number' ? e.status : 500,
-        e.code || 'INTERNAL',
-        e.message || 'Internal bridge error',
-      );
+      const status = typeof e.status === 'number' && e.status >= 400 && e.status <= 599 ? e.status : 500;
+      const safeMessage = status < 500 && e.message ? e.message : 'Internal bridge error';
+      return errorRes(status, status < 500 ? e.code || 'BAD_REQUEST' : 'INTERNAL', safeMessage);
     }
 
     let outBody = sanitizeStudioResponse(pathCheck.pathname, rawRes.body);
     if (this.opts.hydrator && rawRes.status >= 200 && rawRes.status < 300) {
-      outBody = await this.opts.hydrator.hydratePayload(outBody, entry.hydrationPolicy);
+      try {
+        outBody = await this.opts.hydrator.hydratePayload(outBody, entry.hydrationPolicy);
+      } catch {
+        // Degrade gracefully to unhydrated response rather than crashing the daemon or dropping rpc.res.
+      }
     }
 
     return {
