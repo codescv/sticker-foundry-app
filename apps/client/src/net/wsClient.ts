@@ -1,4 +1,5 @@
 import { PROTOCOL_VERSION, WS_CLOSE } from '@sticker-foundry/protocol';
+import { recordWebDiag } from '../native/webDiagLog';
 import type { SseEventMessage } from './types';
 
 export { PROTOCOL_VERSION, WS_CLOSE };
@@ -266,6 +267,8 @@ export class RelayWsClient {
 
       if (this.intentionalClose) return;
 
+      recordWebDiag('WS', `close code=${ev.code}`);
+
       // CRITICAL: 4453 (and HTTP 503) means engine offline / revocations unsynced.
       // NEVER wipe paired device token on 4453!
       if (ev.code === WS_CLOSE.ENGINE_OFFLINE) {
@@ -318,6 +321,7 @@ export class RelayWsClient {
         }
         this.callbacks.onRunnerAlive(runnerAlive);
         this.callbacks.onStateChange(engineOnline ? 'online' : 'engine_offline');
+        recordWebDiag('WS', `auth.ok engine_online=${engineOnline} runner_alive=${runnerAlive}`);
         this.startHeartbeat();
         this.flushOpenWaiters();
         this.maybeSilentRefresh();
@@ -376,6 +380,9 @@ export class RelayWsClient {
       case 'engine.status': {
         const online = payload.online !== false;
         this.callbacks.onStateChange(online ? 'online' : 'engine_offline');
+        const runnerSuffix =
+          typeof payload.runner_alive === 'boolean' ? ` runner_alive=${payload.runner_alive}` : '';
+        recordWebDiag('WS', `engine.status online=${online}${runnerSuffix}`);
         if (typeof payload.runner_alive === 'boolean') {
           this.callbacks.onRunnerAlive(payload.runner_alive);
         }

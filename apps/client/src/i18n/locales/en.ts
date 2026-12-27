@@ -424,6 +424,7 @@ export const en: I18nDict = {
 
   // Localized Backend / Network Errors
   errEngineOffline: 'Desktop host is temporarily offline. Please try again shortly.',
+  errAgentChannelUnavailable: 'Agent handoff channel is temporarily unavailable. Check host bridge setup and retry.',
   errRateLimited: 'Too many requests. Please wait a moment and try again.',
   errCapExceeded: 'Hourly generation cap reached. Please try again later.',
   errTooLarge: 'File size exceeds the allowed limit.',

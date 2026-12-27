@@ -191,7 +191,7 @@ export class EmailSender {
     let tmpDir: string | null = null;
 
     try {
-      // 1. Persist slot comment + mark-in-progress + build Studio handoff brief
+      // 1. Persist slot comment & build Studio handoff brief
       let commentId: string | undefined;
       let batchCommentIdsToMark: string[] = [];
       let batchSlotIds: string[] = [];
@@ -256,13 +256,6 @@ export class EmailSender {
           const data = (briefRes.body as { data?: { prompt?: string; title?: string } })?.data;
           briefPrompt = String(data?.prompt ?? '');
           briefTitle = String(data?.title ?? '');
-        }
-        if (commentId) {
-          await this.opts.studio.dispatch({
-            method: 'POST',
-            pathname: `/api/projects/${req.project_id}/comments/mark-in-progress`,
-            body: { comment_ids: [commentId] },
-          });
         }
       } else if (req.scope === 'master') {
         if (req.target_ref_id) {
@@ -465,8 +458,23 @@ export class EmailSender {
         });
       } catch (err) {
         // Log full execution details host-side only; never leak wrapper/tmp paths or stderr over relay.
+        const execErr = err as {
+          message?: string;
+          code?: unknown;
+          signal?: unknown;
+          killed?: unknown;
+          stderr?: unknown;
+          stdout?: unknown;
+        };
+        const stderrSnippet = typeof execErr?.stderr === 'string' ? execErr.stderr.trim().slice(0, 600) : '';
+        const stdoutSnippet = typeof execErr?.stdout === 'string' ? execErr.stdout.trim().slice(0, 300) : '';
         this.opts.logger?.warn('EMAIL_CMD execution failed', {
           error: err instanceof Error ? err.message : String(err),
+          ...(execErr?.code !== undefined ? { exit_code: execErr.code } : {}),
+          ...(execErr?.signal ? { signal: execErr.signal } : {}),
+          ...(execErr?.killed ? { killed: true } : {}),
+          ...(stderrSnippet ? { stderr: stderrSnippet } : {}),
+          ...(stdoutSnippet ? { stdout: stdoutSnippet } : {}),
         });
         return {
           status: 503,
@@ -527,6 +535,13 @@ export class EmailSender {
           this.opts.threads.add(slotThread);
         }
       } else {
+        if (req.scope === 'slot' && commentId) {
+          await this.opts.studio.dispatch({
+            method: 'POST',
+            pathname: `/api/projects/${req.project_id}/comments/mark-in-progress`,
+            body: { comment_ids: [commentId] },
+          });
+        }
         const summary = (
           req.note.trim() ||
           req.style?.trim() ||

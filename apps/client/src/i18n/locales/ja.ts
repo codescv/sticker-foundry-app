@@ -424,6 +424,7 @@ export const ja: I18nDict = {
 
   // Localized Backend / Network Errors
   errEngineOffline: 'デスクトップホストがオフラインです。しばらくしてから再試行してください',
+  errAgentChannelUnavailable: '後方Agentチャネルが一時的に利用できません。ホスト設定を確認して再試行してください',
   errRateLimited: 'リクエストが多すぎます。少し待ってから再試行してください',
   errCapExceeded: '1時間あたりの生成上限に達しました。後ほど再試行してください',
   errTooLarge: 'ファイルサイズが上限を超えています',

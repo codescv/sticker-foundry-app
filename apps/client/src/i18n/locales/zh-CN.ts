@@ -422,6 +422,7 @@ export const zhCN = {
 
   // Localized Backend / Network Errors
   errEngineOffline: '桌面主机暂时离线，请稍后重试',
+  errAgentChannelUnavailable: '后方 Agent 通道暂不可用，请检查桌面端通道配置后重试',
   errRateLimited: '操作过于频繁，请稍后再试',
   errCapExceeded: '已达到本小时生成调用上限，请稍后再试',
   errTooLarge: '文件体积超出限制，请压缩后重试',

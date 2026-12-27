@@ -18,6 +18,7 @@ export function errorText(err: unknown, t: TranslateFn): string {
     if (code === 'INPUT_REQUIRED') return t('errInputRequired');
     if (code === 'STALE_REVISION') return t('errStaleRevision');
     if (code === 'ENGINE_OFFLINE') return t('errEngineOffline');
+    if (code === 'EMAIL_BRIDGE_UNAVAILABLE') return t('errAgentChannelUnavailable');
     if (code === 'RATE_LIMITED') return t('errRateLimited');
     if (code === 'TOO_LARGE') return t('errTooLarge');
     if (code === 'UNSUPPORTED_MEDIA') return t('errUnsupportedMedia');

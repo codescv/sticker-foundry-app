@@ -13,6 +13,7 @@ import {
   redactWebLog,
   resetWebDiagLogForTests,
 } from '../src/native/webDiagLog';
+import { ApiError, StudioApiClient } from '../src/net/api';
 import {
   buildAppFeedbackBody,
   buildAppFeedbackEmail,
@@ -141,7 +142,7 @@ describe('Android APK updater helpers', () => {
     expect(res.apkSizeBytes).toBe(9876543);
     expect(res.apkUrl).toContain('github.com');
     expect(res.sha256SumsUrl).toContain('SHA256SUMS.txt');
-    expect(APP_VERSION).toBe('0.1.6');
+    expect(APP_VERSION).toBe('0.1.7');
   });
 });
 
@@ -289,5 +290,30 @@ describe('Settings App Feedback email helpers & Web diagnostic ring buffer', () 
     const exported = exportRecentWebLogs(600_000, 48 * 1024, now);
     expect(exported).not.toContain('old event');
     expect(exported).toContain('[WS] recent Authorization: Bearer <redacted>');
+  });
+
+  it('records sanitized API_ERR diagnostic breadcrumbs when RPC calls fail', async () => {
+    const fakeWs = {
+      rpc: async () => ({
+        status: 503,
+        body: {
+          ok: false,
+          code: 'EMAIL_BRIDGE_UNAVAILABLE',
+          error: { code: 'EMAIL_BRIDGE_UNAVAILABLE', message: 'Host email delivery failed' },
+        },
+      }),
+    } as unknown as import('../src/net/wsClient').RelayWsClient;
+
+    const api = new StudioApiClient(fakeWs);
+    await expect(
+      api.sendAgentEmail({
+        project_id: 'proj_1',
+        scope: 'batch_comments',
+        slot_ids: ['slot_1'],
+      }),
+    ).rejects.toMatchObject({ status: 503, code: 'EMAIL_BRIDGE_UNAVAILABLE' } satisfies Partial<ApiError>);
+
+    const exported = exportRecentWebLogs();
+    expect(exported).toContain('[API_ERR] POST /api/bridge/agent-email -> 503 EMAIL_BRIDGE_UNAVAILABLE');
   });
 });

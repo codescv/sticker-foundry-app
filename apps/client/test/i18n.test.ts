@@ -63,6 +63,7 @@ describe('i18n parity, protocol chip coverage, localized errors & zero-emoji inv
   it('maps ApiError codes/statuses and generic errors to localized strings (never raw English or loading)', () => {
     const cases: Array<[unknown, I18nKey]> = [
       [new ApiError(503, 'ENGINE_OFFLINE', 'Host offline raw'), 'errEngineOffline'],
+      [new ApiError(503, 'EMAIL_BRIDGE_UNAVAILABLE', 'Host email delivery failed'), 'errAgentChannelUnavailable'],
       [new ApiError(429, 'RATE_LIMITED', 'Rate limited raw'), 'errRateLimited'],
       [new ApiError(429, 'CAP_EXCEEDED', 'Bridge hourly paid-call cap exceeded'), 'errCapExceeded'],
       [new ApiError(413, 'TOO_LARGE', 'Payload too large'), 'errTooLarge'],

@@ -20,6 +20,7 @@ import type {
   SlotComment,
   StickerSlot,
 } from './types';
+import { recordWebDiag } from '../native/webDiagLog';
 import type { RelayWsClient, RpcRequestPayload } from './wsClient';
 
 export class ApiError extends Error {
@@ -68,6 +69,7 @@ export async function httpGetEngineStatus(relayOrigin: string): Promise<EngineSt
   const res = await fetch(`${relayOrigin}/engine/status`, { cache: 'no-store' });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
+    recordWebDiag('API_ERR', `GET /engine/status -> ${res.status} ENGINE_STATUS_FAILED`);
     throw new ApiError(res.status, 'ENGINE_STATUS_FAILED', `Engine status failed (${res.status})`, body);
   }
   return body as EngineStatusResponse;
@@ -91,6 +93,7 @@ export async function httpRedeemPair(
         : typeof (body as Record<string, unknown>)?.error === 'string'
           ? String((body as Record<string, unknown>).error)
           : `HTTP_${res.status}`;
+    recordWebDiag('API_ERR', `POST /pair -> ${res.status} ${codeStr}`);
     throw new ApiError(res.status, codeStr, `Pair failed (${res.status})`, body);
   }
   return body as PairRedeemResponse;
@@ -121,7 +124,10 @@ export async function httpMediaSignPut(
     const codeStr =
       typeof (body as Record<string, unknown>)?.code === 'string'
         ? String((body as Record<string, unknown>).code)
-        : `HTTP_${res.status}`;
+        : typeof (body as Record<string, unknown>)?.error === 'string'
+          ? String((body as Record<string, unknown>).error)
+          : `HTTP_${res.status}`;
+    recordWebDiag('API_ERR', `POST /media/sign-put -> ${res.status} ${codeStr}`);
     throw new ApiError(res.status, codeStr, `sign-put failed (${res.status})`, body);
   }
   return body as SignPutResponse;
@@ -136,8 +142,16 @@ export class StudioApiClient {
 
   async call<T>(req: RpcRequestPayload): Promise<{ status: number; data: T }> {
     const res = await this.ws.rpc(req);
-    const data = unwrapRpcBody<T>(res.status, res.body);
-    return { status: res.status, data };
+    try {
+      const data = unwrapRpcBody<T>(res.status, res.body);
+      return { status: res.status, data };
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const cleanPath = req.path.split('?')[0] ?? req.path;
+        recordWebDiag('API_ERR', `${req.method} ${cleanPath} -> ${err.status} ${err.code}`);
+      }
+      throw err;
+    }
   }
 
   // Global & Bridge Config

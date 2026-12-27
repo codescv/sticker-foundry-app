@@ -1107,5 +1107,47 @@ echo "---END---" >> "${logPath}"
       (c) => c.status === 'open',
     );
     expect(openLeft).toHaveLength(0);
+
+    // 4. Failed EMAIL_CMD returns 503 EMAIL_BRIDGE_UNAVAILABLE and does NOT strand comments in_progress
+    const failScript = path.join(stateDir, 'fake-mail-fail.sh');
+    fs.writeFileSync(failScript, '#!/usr/bin/env sh\necho "simulated delivery error" >&2\nexit 1\n', {
+      mode: 0o700,
+    });
+    const failSender = new EmailSender({
+      studio: mock,
+      threads,
+      agentEmail: 'agent@example.com',
+      emailCmd: failScript,
+      rateLimitPerHour: 10,
+    });
+
+    const cOpen = await mock.dispatch({
+      method: 'POST',
+      pathname: '/api/slots/slot_01/comments',
+      body: { text: 'Keep open on failed batch delivery', chips: [] },
+    });
+    expect(cOpen.status).toBe(201);
+    const failedBatch = await failSender.send('dev_test_01', {
+      project_id: mock.defaultProjectId,
+      scope: 'batch_comments',
+      slot_ids: ['slot_01'],
+      comment_ids: [(cOpen.body as any).data.id],
+    });
+    expect(failedBatch.status).toBe(503);
+    expect((failedBatch.body as any).code).toBe('EMAIL_BRIDGE_UNAVAILABLE');
+
+    const failedSlot = await failSender.send('dev_test_01', {
+      project_id: mock.defaultProjectId,
+      scope: 'slot',
+      slot_id: 'slot_01',
+      note: 'Keep open on failed slot delivery',
+    });
+    expect(failedSlot.status).toBe(503);
+    expect((failedSlot.body as any).code).toBe('EMAIL_BRIDGE_UNAVAILABLE');
+
+    const afterFail = await mock.dispatch({ method: 'GET', pathname: '/api/slots/slot_01/comments' });
+    const commentsAfterFail = (afterFail.body as any).data.comments as Array<{ text: string; status: string }>;
+    expect(commentsAfterFail.find((c) => c.text === 'Keep open on failed batch delivery')?.status).toBe('open');
+    expect(commentsAfterFail.find((c) => c.text === 'Keep open on failed slot delivery')?.status).toBe('open');
   });
 });
