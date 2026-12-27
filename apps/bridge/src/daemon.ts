@@ -81,6 +81,7 @@ export class BridgeDaemon {
   private readonly log;
   private connSeq = 0;
   private ws: WebSocket | null = null;
+  private pendingWs: WebSocket | null = null;
   private connected = false;
   private runnerAlive: boolean;
   private closing = false;
@@ -217,6 +218,7 @@ export class BridgeDaemon {
     const ws = new WebSocket(this.opts.relayWsUrl, {
       headers: { Authorization: `Bearer ${this.opts.engineToken}` },
     });
+    this.pendingWs = ws;
 
     ws.on('open', () => {
       this.reconnectDelayMs = 500;
@@ -265,13 +267,16 @@ export class BridgeDaemon {
     });
 
     ws.on('close', (code) => {
-      if (this.ws === ws) {
+      const wasActive = this.ws === ws;
+      const wasPending = this.pendingWs === ws;
+      if (wasPending) this.pendingWs = null;
+      if (wasActive) {
         this.ws = null;
         this.connected = false;
-        if (!this.closing) {
-          this.log.warn('relay ws closed; scheduling reconnect', { code, delayMs: this.reconnectDelayMs });
-          this.scheduleReconnect();
-        }
+      }
+      if (!this.closing && !this.ws && !this.pendingWs && (wasActive || wasPending)) {
+        this.log.warn('relay ws closed; scheduling reconnect', { code, delayMs: this.reconnectDelayMs });
+        this.scheduleReconnect();
       }
     });
   }
@@ -300,6 +305,7 @@ export class BridgeDaemon {
   private async handleFrame(ws: WebSocket, prevWs: WebSocket | null, env: Envelope): Promise<void> {
     switch (env.type) {
       case 'engine.welcome': {
+        if (this.pendingWs === ws) this.pendingWs = null;
         this.ws = ws;
         this.connected = true;
         if (prevWs && prevWs !== ws && prevWs.readyState === WebSocket.OPEN) {
@@ -438,6 +444,10 @@ export class BridgeDaemon {
       this.reconnectTimer = null;
     }
     this.tailer.stop();
+    if (this.pendingWs) {
+      this.pendingWs.terminate();
+      this.pendingWs = null;
+    }
     if (this.ws) {
       this.ws.close(1000, 'bridge closing');
       this.ws = null;

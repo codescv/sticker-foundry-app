@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { makeEnvelope, parseEnvelope, type Envelope } from '@sticker-foundry/protocol';
 import { DEFAULT_CORS_ORIGINS, DEFAULT_LIMITS, createRelay, silentLogger } from '@sticker-foundry/relay';
+import { BridgeDaemon } from './daemon';
 import {
   BridgeStateLock,
   EmailSender,
@@ -885,5 +886,58 @@ describe('@sticker-foundry/bridge security & passive invariants', () => {
         verifyDb.close();
       }
     });
+  });
+
+  it('automatically retries when initial WebSocket handshake fails before engine.welcome', async () => {
+    const { createServer } = await import('node:http');
+    const { WebSocketServer } = await import('ws');
+    const wss = new WebSocketServer({ noServer: true });
+    let attempts = 0;
+
+    const srv = createServer();
+    srv.on('upgrade', (req, socket, head) => {
+      attempts += 1;
+      if (attempts === 1) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        ws.on('message', () => {
+          ws.send(
+            JSON.stringify({
+              v: 1,
+              id: 'env_welcome',
+              type: 'engine.welcome',
+              ts: Date.now() / 1000,
+              payload: { server_ts: Date.now() / 1000 },
+            }),
+          );
+        });
+      });
+    });
+
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const port = (srv.address() as { port: number }).port;
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-bridge-retry-'));
+    const studio = createMockStudioAdapter();
+    const daemon = new BridgeDaemon({
+      relayWsUrl: `ws://127.0.0.1:${port}/engine`,
+      relayHttpOrigin: `http://127.0.0.1:${port}`,
+      engineToken: 'test-engine-token-123456',
+      bridgeStateDir: stateDir,
+      studio,
+      useLock: false,
+    });
+    cleanups.push(async () => {
+      await daemon.close();
+      wss.close();
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    });
+
+    await daemon.start();
+    expect(attempts).toBeGreaterThanOrEqual(2);
+    expect(daemon.isConnected).toBe(true);
   });
 });
