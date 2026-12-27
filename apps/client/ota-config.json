@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "appId": "dev.stickerfoundry.app",
+  "nativeBridgeVersion": 1,
+  "minNativeBridgeVersion": 1,
+  "manifestUrl": "https://github.com/codescv/sticker-foundry-app/releases/download/ota-latest/ota-manifest.json",
+  "allowedBundleHosts": [
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com"
+  ],
+  "publicKeySpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaoAoyRGOz9mm89wqOY6UvKcEwXbKTzFnRaqHTarIPt/d9bazvUZzX0NWkFYXzWckbn1lGxANfziYVVLl7FlXQw=="
+}

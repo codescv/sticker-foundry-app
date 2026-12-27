@@ -1,0 +1,160 @@
+import { expect, test } from '@playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
+import { startE2eStack, type E2eStack } from './server';
+
+let stack: E2eStack;
+
+test.beforeAll(async () => {
+  stack = await startE2eStack();
+});
+
+test.afterAll(async () => {
+  if (stack) await stack.stop();
+});
+
+test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tune -> Email -> PK -> Export -> 3 Locales -> 0 CSP/Storage leaks', async ({
+  page,
+}) => {
+  const consoleErrors: string[] = [];
+  const cspViolations: string[] = [];
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      consoleErrors.push(msg.text());
+    }
+  });
+  page.on('pageerror', (err) => {
+    consoleErrors.push(String(err));
+  });
+
+  await page.addInitScript(() => {
+    (window as unknown as { __cspViolations: string[] }).__cspViolations = [];
+    window.addEventListener('securitypolicyviolation', (ev) => {
+      (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
+        `${ev.violatedDirective}:${ev.blockedURI}`,
+      );
+    });
+  });
+
+  // 1. Pairing Screen
+  await page.goto(stack.baseUrl);
+  await expect(page.getByTestId('pairing-screen')).toBeVisible();
+
+  await page.getByTestId('pair-url-input').fill(stack.baseUrl);
+  await page.getByTestId('pair-code-input').fill(stack.pairCode);
+  await page.getByTestId('pair-submit-btn').click();
+
+  // 2. Screen 01 Character Design
+  await expect(page.getByTestId('screen-character')).toBeVisible();
+  await expect(page.getByTestId('master-hero-card')).toBeVisible();
+  await page.getByTestId('style-pill-watercolor').click();
+  await page.getByTestId('style-pill-flat_outline').click();
+
+  // 3. Screen 02 Idea & Slot Generator
+  await page.getByTestId('tab-ideas').click();
+  await expect(page.getByTestId('screen-ideas')).toBeVisible();
+  await page.getByTestId('pack-count-24').click();
+  await page.getByTestId('pack-count-16').click();
+  await page.getByTestId('ideate-btn').click();
+
+  // 4. Screen 03 Sticker Board
+  await page.getByTestId('tab-board').click();
+  await expect(page.getByTestId('screen-board')).toBeVisible();
+
+  // Accept top keyframes if banner is shown
+  const acceptTopBtn = page.getByTestId('accept-top-keyframes-btn');
+  if (await acceptTopBtn.isVisible().catch(() => false)) {
+    await acceptTopBtn.click();
+  }
+
+  // 5. Screen 04 Fine-Tune WYSIWYG Canvas + Drag + Commit
+  const firstFineTuneBtn = page.locator('[data-testid^="finetune-btn-"]').first();
+  await expect(firstFineTuneBtn).toBeVisible();
+  await firstFineTuneBtn.click();
+  await expect(page.getByTestId('screen-fine-tune')).toBeVisible();
+
+  const canvas = page.getByTestId('finetune-canvas');
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  if (box) {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 16, box.y + box.height / 2 - 12);
+    await page.mouse.up();
+  }
+  await page.getByTestId('nudge-x-plus').click();
+  await page.getByTestId('bg-opt-wechat_dark').click();
+  await page.getByTestId('bg-opt-checker').click();
+  await page.getByTestId('caption-text-input').fill('TestCap');
+  await page.getByTestId('finetune-save-btn').click();
+
+  // Wait for fork confirmation and jump to Version PK
+  const goPkBtn = page.getByTestId('finetune-go-pk-btn');
+  await expect(goPkBtn).toBeVisible();
+  await goPkBtn.click();
+
+  // 6. Version PK Modal
+  await expect(page.getByTestId('screen-version-pk')).toBeVisible();
+  await page.getByTestId('pk-adopt-right-btn').click();
+
+  // 7. Screen 05 Email Agent Feedback
+  await expect(page.getByTestId('screen-fine-tune')).toBeVisible();
+  await page.getByTestId('finetune-email-btn').click();
+  await expect(page.getByTestId('screen-agent-email')).toBeVisible();
+  await expect(page.getByTestId('airmail-preview-card')).toBeVisible();
+  await page.getByTestId('email-note-input').fill('Please refine edge matte cleanly');
+  await page.getByTestId('send-agent-email-btn').click();
+
+  // Verify fake EMAIL_CMD wrapper captured the email (zero real emails)
+  await expect
+    .poll(() => existsSync(stack.emailLogPath) && readFileSync(stack.emailLogPath, 'utf8').trim().length > 0)
+    .toBe(true);
+
+  await page.getByTestId('email-back-btn').click();
+  await page.getByTestId('finetune-back-btn').click();
+
+  // 8. Screen 06 Export WeChat Release ZIP
+  await page.getByTestId('tab-export').click();
+  await expect(page.getByTestId('screen-export')).toBeVisible();
+  await expect(page.getByTestId('readiness-checklist')).toBeVisible();
+  await page.getByTestId('export-save-zip-btn').click();
+
+  // 9. Settings Sheet & 3-Locale Switching (zh-CN / en / ja)
+  await page.getByTestId('tab-character').click();
+  await page.getByTestId('header-settings-btn').click();
+  await expect(page.getByTestId('settings-screen')).toBeVisible();
+
+  await page.getByTestId('settings-lang-en').click();
+  await expect(page.getByTestId('settings-screen')).toContainText('Studio Settings');
+
+  await page.getByTestId('settings-lang-ja').click();
+  await expect(page.getByTestId('settings-screen')).toContainText('工房設定と接続');
+
+  await page.getByTestId('settings-lang-zh-CN').click();
+  await expect(page.getByTestId('settings-screen')).toContainText('工坊设置与连接');
+
+  // 10. Security Assertions: 0 CSP violations, 0 console errors, 0 storage token leaks
+  const violations = await page.evaluate(
+    () => (window as unknown as { __cspViolations: string[] }).__cspViolations,
+  );
+  cspViolations.push(...violations);
+  expect(cspViolations).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+
+  const storageAudit = await page.evaluate(async () => {
+    let idbDbs: string[] = [];
+    if (typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
+      const list = await indexedDB.databases();
+      idbDbs = list.map((d) => d.name || '').filter(Boolean);
+    }
+    return {
+      localLen: window.localStorage.length,
+      sessionLen: window.sessionStorage.length,
+      idbDbs,
+    };
+  });
+
+  expect(storageAudit.localLen).toBe(0);
+  expect(storageAudit.sessionLen).toBe(0);
+  expect(storageAudit.idbDbs).toEqual([]);
+});
