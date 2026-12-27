@@ -11,6 +11,7 @@ const webPrefs = new Map<string, string>();
 export const PREF_KEYS = {
   RELAY_URL: 'sf.relay_url',
   AGENT_EMAIL: 'sf.agent_email',
+  APP_FEEDBACK_EMAIL: 'sf.app_feedback_email',
   UI_LANG: 'sf_ui_lang',
   ACTIVE_PROJECT_ID: 'sf.active_project_id',
 } as const;

@@ -3,6 +3,7 @@ import { AtlasPlayer } from '../components/AtlasPlayer';
 import { Icon } from '../components/Icons';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess } from '../native/haptics';
+import { getSlotName } from '../net/slotLabels';
 import type { AtlasResponse, SlotCandidate } from '../net/types';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
@@ -164,7 +165,7 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
             <Icon name="chevron-left" size={16} />
           </button>
           <span className="sub-nav-title">
-            {t('pkTitle')} {slot ? `· #${String(slot.ordinal ?? slot.ord ?? 1).padStart(2, '0')} ${slot.caption}` : ''}
+            {t('pkTitle')} {slot ? `· #${String(slot.ordinal ?? slot.ord ?? 1).padStart(2, '0')} ${getSlotName(slot)}` : ''}
           </span>
         </div>
 

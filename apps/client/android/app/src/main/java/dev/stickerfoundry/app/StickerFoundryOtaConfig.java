@@ -20,7 +20,7 @@ public final class StickerFoundryOtaConfig {
     private static final String LOG_TAG = "StickerFoundryOta";
 
     public static final String APP_ID = "dev.stickerfoundry.app";
-    public static final int NATIVE_BRIDGE_VERSION = 1;
+    public static final int NATIVE_BRIDGE_VERSION = 2;
     public static final String MANIFEST_URL =
         "https://github.com/codescv/sticker-foundry-app/releases/download/ota-latest/ota-manifest.json";
     public static final String PUBLIC_KEY_SPKI_BASE64 =

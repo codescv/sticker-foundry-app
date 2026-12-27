@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icons';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
+import { getSlotCaption, getSlotName, hasDistinctCaption, isTextlessSlot } from '../net/slotLabels';
 import type { StickerSlot } from '../net/types';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
@@ -27,6 +28,7 @@ export function IdeaGeneratorScreen() {
   const [packCount, setPackCount] = useState<16 | 24>(16);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
   const [editCaption, setEditCaption] = useState('');
   const [editAction, setEditAction] = useState('');
   const [ideating, setIdeating] = useState(false);
@@ -116,18 +118,23 @@ export function IdeaGeneratorScreen() {
     setAddingSlot(true);
     void hapticTap();
     try {
+      const nextNum = slots.length + 1;
+      const defaultName = t('s2DefaultSlotName', { num: nextNum });
       const created = await getRuntime().api.createSlot(activeProjectId, {
-        caption: `#${slots.length + 1}`,
+        meaning_word: defaultName,
+        caption: '',
         concept: { motion: t('s2ActionPlaceholder'), mood: 'happy' },
       });
       if (created?.id) {
         appendSlotLocal({
           ...created,
-          ordinal: created.ordinal ?? created.ord ?? slots.length + 1,
-          ord: created.ord ?? created.ordinal ?? slots.length + 1,
+          meaning_word: created.meaning_word || defaultName,
+          ordinal: created.ordinal ?? created.ord ?? nextNum,
+          ord: created.ord ?? created.ordinal ?? nextNum,
         });
         setEditingSlotId(created.id);
-        setEditCaption(created.caption);
+        setEditName(getSlotName({ ...created, meaning_word: created.meaning_word || defaultName }));
+        setEditCaption(created.caption ?? '');
         setEditAction(created.concept?.motion || created.action || '');
         requestAnimationFrame(() => {
           slotRowRefs.current.get(created.id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -145,15 +152,19 @@ export function IdeaGeneratorScreen() {
   const handleSaveSlotEdit = async (slotId: string) => {
     if (savingSlotId) return;
     setSavingSlotId(slotId);
-    const nextCaption = editCaption.trim() || '#1';
+    const idx = slots.findIndex((s) => s.id === slotId);
+    const nextName = editName.trim() || editCaption.trim() || `#${idx >= 0 ? idx + 1 : 1}`;
+    const nextCaption = editCaption.trim();
     const nextMotion = editAction.trim();
     try {
       const updated = await getRuntime().api.patchSlot(slotId, {
+        meaning_word: nextName,
         caption: nextCaption,
         concept: { motion: nextMotion },
       });
       patchSlotLocal(slotId, {
         ...updated,
+        meaning_word: updated?.meaning_word ?? nextName,
         caption: updated?.caption ?? nextCaption,
         concept: updated?.concept ?? { motion: nextMotion },
       });
@@ -342,7 +353,7 @@ export function IdeaGeneratorScreen() {
                     type="button"
                     className={`slot-check${checked ? ' checked' : ''}`}
                     aria-pressed={checked}
-                    aria-label={slot.caption}
+                    aria-label={getSlotName(slot)}
                     onClick={() => toggleSelect(slot.id)}
                   >
                     {checked && <Icon name="check" size={12} strokeWidth={3} />}
@@ -350,15 +361,34 @@ export function IdeaGeneratorScreen() {
 
                   {editing ? (
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <input
-                        type="text"
-                        className="sf-input"
-                        style={{ padding: '6px 9px', fontSize: 13 }}
-                        placeholder={t('s2CaptionPlaceholder')}
-                        value={editCaption}
-                        onChange={(e) => setEditCaption(e.target.value)}
-                        data-testid={`slot-caption-input-${slot.id}`}
-                      />
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--taupe)' }}>
+                          {t('s2SlotNameLabel')}
+                        </span>
+                        <input
+                          type="text"
+                          className="sf-input"
+                          style={{ padding: '6px 9px', fontSize: 13 }}
+                          placeholder={t('s2SlotNamePlaceholder')}
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          data-testid={`slot-name-input-${slot.id}`}
+                        />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--taupe)' }}>
+                          {t('s2StickerTextLabel')}
+                        </span>
+                        <input
+                          type="text"
+                          className="sf-input"
+                          style={{ padding: '6px 9px', fontSize: 13 }}
+                          placeholder={t('s2CaptionPlaceholder')}
+                          value={editCaption}
+                          onChange={(e) => setEditCaption(e.target.value)}
+                          data-testid={`slot-caption-input-${slot.id}`}
+                        />
+                      </label>
                       <input
                         type="text"
                         className="sf-input"
@@ -393,18 +423,49 @@ export function IdeaGeneratorScreen() {
                       data-testid={`slot-edit-trigger-${slot.id}`}
                       onClick={() => {
                         setEditingSlotId(slot.id);
-                        setEditCaption(slot.caption);
+                        setEditName(getSlotName(slot));
+                        setEditCaption(slot.caption ?? '');
                         setEditAction(slot.concept?.motion || slot.action || slot.prompt || '');
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span className="num-font" style={{ fontSize: 11.5, color: 'var(--taupe)' }}>
                           #{String(slot.ordinal ?? slot.ord ?? idx + 1).padStart(2, '0')}
                         </span>
-                        <span className="caption-chip">
-                          <span>{slot.caption || slot.meaning_word || slot.canon_key || '-'}</span>
+                        <span className="caption-chip" data-testid={`slot-name-chip-${slot.id}`}>
+                          <span>{getSlotName(slot)}</span>
                           <Icon name="edit" size={10} color="var(--taupe-soft)" />
                         </span>
+                        {isTextlessSlot(slot) ? (
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 600,
+                              color: 'var(--taupe)',
+                              background: '#F3EDE4',
+                              padding: '1.5px 6px',
+                              borderRadius: 6,
+                            }}
+                            data-testid={`slot-textless-badge-${slot.id}`}
+                          >
+                            {t('s2NoCaptionBadge')}
+                          </span>
+                        ) : hasDistinctCaption(slot) ? (
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 600,
+                              color: 'var(--persimmon-deep)',
+                              background: 'var(--persimmon-soft)',
+                              border: '1px solid var(--persimmon-ring)',
+                              padding: '1px 6px',
+                              borderRadius: 6,
+                            }}
+                            data-testid={`slot-caption-badge-${slot.id}`}
+                          >
+                            {t('s2StickerTextBadge', { text: getSlotCaption(slot) })}
+                          </span>
+                        ) : null}
                         {(slot.concept?.mood || slot.mood) && (
                           <span
                             style={{
@@ -524,7 +585,7 @@ export function IdeaGeneratorScreen() {
                     confirmDeleteSlot.ord ??
                     slots.findIndex((s) => s.id === confirmDeleteSlot.id) + 1,
                 ).padStart(2, '0'),
-                caption: confirmDeleteSlot.caption || confirmDeleteSlot.meaning_word || confirmDeleteSlot.canon_key || confirmDeleteSlot.id,
+                caption: getSlotName(confirmDeleteSlot),
               })}
             </p>
 

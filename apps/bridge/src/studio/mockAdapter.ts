@@ -1300,20 +1300,28 @@ export function createMockStudioAdapter(): MockStudioAdapter {
         if (query.qa) list = list.filter((s) => (s.champion?.effective_qa_verdict ?? 'unknown') === query.qa);
         if (query.q) {
           const ql = query.q.toLowerCase();
-          list = list.filter((s) => s.caption.toLowerCase().includes(ql) || s.canon_key.toLowerCase().includes(ql));
+          list = list.filter(
+            (s) =>
+              s.caption.toLowerCase().includes(ql) ||
+              s.meaning_word.toLowerCase().includes(ql) ||
+              s.canon_key.toLowerCase().includes(ql),
+          );
         }
         return ok({ slots: list });
       }
       if (method === 'POST') {
         const ord = Math.max(0, ...[...slots.values()].filter((s) => s.project_id === p.id).map((s) => s.ordinal)) + 1;
         const sid = `slot_${ulid().slice(-6).toLowerCase()}`;
+        const rawCaption = b.caption !== undefined ? String(b.caption) : '';
+        const rawMeaning =
+          b.meaning_word !== undefined ? String(b.meaning_word) : rawCaption || `Slot #${ord}`;
         const created: MockSlot = {
           id: sid,
           project_id: p.id,
           ordinal: ord,
           canon_key: String(b.canon_key || `${String(ord).padStart(2, '0')}_slot`),
-          caption: String(b.caption || '新表情'),
-          meaning_word: String(b.meaning_word || 'New'),
+          caption: rawCaption,
+          meaning_word: rawMeaning,
           status: 'draft',
           champion_id: null,
           rev: 1,
@@ -1335,13 +1343,15 @@ export function createMockStudioAdapter(): MockStudioAdapter {
       const created: ReturnType<typeof formatSlot>[] = [];
       for (const item of inputList) {
         const sid = `slot_${ulid().slice(-6).toLowerCase()}`;
+        const rawCaption = item.caption !== undefined ? String(item.caption) : '';
+        const rawMeaning = item.meaning_word !== undefined ? String(item.meaning_word) : rawCaption;
         const slot: MockSlot = {
           id: sid,
           project_id: p.id,
           ordinal: ord++,
           canon_key: String(item.canon_key || `${String(ord).padStart(2, '0')}_slot`),
-          caption: String(item.caption || '新表情'),
-          meaning_word: String(item.meaning_word || ''),
+          caption: rawCaption,
+          meaning_word: rawMeaning,
           status: 'draft',
           champion_id: null,
           rev: 1,

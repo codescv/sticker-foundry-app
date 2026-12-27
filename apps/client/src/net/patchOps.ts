@@ -61,13 +61,15 @@ export function normalizeRecipe(
   const offY = Math.round(
     clampNum(Number(rawOff?.[1] ?? 0), RECIPE_BOUNDS.OFFSET_MIN, RECIPE_BOUNDS.OFFSET_MAX),
   );
-  const enabled =
-    typeof raw?.caption?.enabled === 'boolean'
-      ? raw.caption.enabled
-      : DEFAULT_RECIPE.caption_enabled;
   const text = sanitizeCaptionText(
     typeof raw?.caption?.text === 'string' ? raw.caption.text : fallbackCaption,
   );
+  const enabled =
+    typeof raw?.caption?.enabled === 'boolean'
+      ? raw.caption.enabled
+      : text.trim().length > 0
+        ? DEFAULT_RECIPE.caption_enabled
+        : false;
   const y480 = Math.round(
     clampNum(
       Number(raw?.caption?.y_480 ?? DEFAULT_RECIPE.caption_y_480),

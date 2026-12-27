@@ -294,7 +294,7 @@ export class StudioApiClient {
 
   async createSlot(
     pid: string,
-    payload: { caption: string; concept?: { motion?: string; mood?: string } },
+    payload: { meaning_word?: string; caption: string; concept?: { motion?: string; mood?: string } },
   ): Promise<StickerSlot> {
     const { data } = await this.call<StickerSlot | { slot: StickerSlot }>({
       method: 'POST',
@@ -323,7 +323,7 @@ export class StudioApiClient {
 
   async patchSlot(
     sid: string,
-    patch: { caption?: string; concept?: { motion?: string; mood?: string } },
+    patch: { meaning_word?: string; caption?: string; concept?: { motion?: string; mood?: string } },
   ): Promise<StickerSlot> {
     const { data } = await this.call<StickerSlot | { slot: StickerSlot }>({
       method: 'PATCH',

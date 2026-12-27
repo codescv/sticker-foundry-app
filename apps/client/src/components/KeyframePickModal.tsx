@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../i18n/errors';
+import { getSlotName } from '../net/slotLabels';
 import type { SlotCandidate } from '../net/types';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
@@ -76,7 +77,7 @@ export function KeyframePickModal({ slotId, candidateId }: KeyframePickModalProp
             <Icon name="chevron-left" size={16} />
           </button>
           <span className="sub-nav-title">
-            {t('kfTitle')} {slot ? `· #${String(slot.ordinal ?? slot.ord ?? 1).padStart(2, '0')} ${slot.caption}` : ''}
+            {t('kfTitle')} {slot ? `· #${String(slot.ordinal ?? slot.ord ?? 1).padStart(2, '0')} ${getSlotName(slot)}` : ''}
           </span>
         </div>
       </div>

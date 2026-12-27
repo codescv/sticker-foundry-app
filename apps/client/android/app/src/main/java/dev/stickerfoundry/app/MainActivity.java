@@ -58,6 +58,7 @@ public class MainActivity extends BridgeActivity {
     private float safeBottomDp = 0f;
     private float safeLeftDp = 0f;
     private float imeDp = 0f;
+    private volatile boolean activityResumed = false;
     @Nullable private volatile File activeOtaDir = null;
     @Nullable private volatile StickerFoundryFileAccessGuard.StorageRoots baseStorageRoots = null;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -89,6 +90,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(StickerFoundryOtaPlugin.class);
         registerPlugin(StickerFoundryFileExportPlugin.class);
         registerPlugin(StickerFoundryFeedbackPlugin.class);
+        registerPlugin(StickerFoundryUpdaterPlugin.class);
 
         // Evaluate silent next-launch OTA state once per process before Capacitor mounts web root.
         VibeOtaManager.LaunchDecision otaLaunch =
@@ -122,6 +124,7 @@ public class MainActivity extends BridgeActivity {
 
         super.onCreate(savedInstanceState);
 
+        StickerFoundryUpdaterPlugin.cleanupStaleUpdateFiles(getApplicationContext());
         this.baseStorageRoots = captureBaseStorageRoots(getApplicationContext());
         installGuardedServiceWorkerClient();
 
@@ -288,13 +291,25 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    boolean isActivityResumed() {
+        return activityResumed;
+    }
+
     @Override
     public void onResume() {
+        activityResumed = true;
         super.onResume();
+        StickerFoundryUpdaterPlugin.resumePendingApkInstall(this);
         if (getWindow() != null) {
             ViewCompat.requestApplyInsets(getWindow().getDecorView());
         }
         syncSafeAreaCssVars();
+    }
+
+    @Override
+    public void onPause() {
+        activityResumed = false;
+        super.onPause();
     }
 
     @Override

@@ -13,6 +13,7 @@ import {
   RECIPE_BOUNDS,
   sanitizeCaptionText,
 } from '../net/patchOps';
+import { getSlotName } from '../net/slotLabels';
 import type { AtlasResponse, CaptionAnim, FineTuneRecipe, SlotCandidate } from '../net/types';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
@@ -526,7 +527,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
             <Icon name="chevron-left" size={16} />
           </button>
           <span className="sub-nav-title">
-            #{String(slot?.ordinal ?? slot?.ord ?? 1).padStart(2, '0')} {slot?.caption || t('s4Title')}
+            #{String(slot?.ordinal ?? slot?.ord ?? 1).padStart(2, '0')} {getSlotName(slot) || t('s4Title')}
           </span>
           <span className="soft-pill num-font">
             v{candidate?.seq ?? 1} / v{nextSeq}

@@ -106,14 +106,15 @@ describe('i18n parity, protocol chip coverage, localized errors & zero-emoji inv
     expect(violations).toEqual([]);
   });
 
-  it('never exposes email/mail wording or hardcoded fur/accessory copy in any locale dictionary', () => {
+  it('never exposes email/mail wording in creative studio copy or hardcoded fur/accessory copy', () => {
     const emailRe = /邮件|发信|邮箱|回信|收件|\b(e-?mail|gmail|mail)\b|メール|宛先/i;
     const forbiddenCopyRe = /毛色|配饰特征/;
     const violations: string[] = [];
     for (const loc of SUPPORTED_LOCALES) {
       const dict = DICTS[loc];
       for (const [key, val] of Object.entries(dict)) {
-        if (emailRe.test(val)) {
+        // Settings App Feedback keys (`appFeedback*`) explicitly open the device's mail composer.
+        if (!key.startsWith('appFeedback') && emailRe.test(val)) {
           violations.push(`${loc}.${key} exposes email wording: "${val}"`);
         }
         if (forbiddenCopyRe.test(val)) {

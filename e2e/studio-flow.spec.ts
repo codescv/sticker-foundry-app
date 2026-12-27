@@ -88,10 +88,27 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   await page.getByTestId('pack-count-24').click();
   await page.getByTestId('pack-count-16').click();
 
-  // Fast Add Slot + Delete Confirmation Modal (cancel keeps slot, confirm deletes slot)
+  // Fast Add Slot + Decoupled Slot Name vs Caption + Delete Confirmation Modal
   const slotsBeforeAdd = await page.locator('[data-testid^="idea-slot-"]').count();
   await page.getByTestId('add-slot-btn').click();
   await expect(page.locator('[data-testid^="idea-slot-"]')).toHaveCount(slotsBeforeAdd + 1);
+  // Newly added slot opens in inline edit mode: verify decoupled name (non-empty) + blank caption (textless)
+  const newNameInput = page.locator('[data-testid^="slot-name-input-"]').first();
+  const newCaptionInput = page.locator('[data-testid^="slot-caption-input-"]').first();
+  const newSaveBtn = page.locator('[data-testid^="slot-save-btn-"]').first();
+  await newNameInput.fill('HappyDance');
+  await newCaptionInput.fill('');
+  await newSaveBtn.click();
+  await expect(page.locator('[data-testid^="slot-name-chip-"]').last()).toContainText('HappyDance');
+  await expect(page.locator('[data-testid^="slot-textless-badge-"]').last()).toBeVisible();
+
+  // Re-open inline editor and set a distinct caption different from slot name
+  await page.locator('[data-testid^="slot-edit-trigger-"]').last().click();
+  await page.locator('[data-testid^="slot-caption-input-"]').first().fill('Yay!');
+  await page.locator('[data-testid^="slot-save-btn-"]').first().click();
+  await expect(page.locator('[data-testid^="slot-name-chip-"]').last()).toContainText('HappyDance');
+  await expect(page.locator('[data-testid^="slot-caption-badge-"]').last()).toContainText('Yay!');
+
   const lastDeleteBtn = page.locator('[data-testid^="delete-slot-btn-"]').last();
   await lastDeleteBtn.click();
   await expect(page.getByTestId('confirm-delete-slot-modal')).toBeVisible();
@@ -196,10 +213,27 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/\.zip$/i);
 
-  // 9. Settings Sheet & 3-Locale Switching (zh-CN / en / ja)
+  // 9. Settings Sheet, Unified OTA/APK Update Card, App Feedback Modal & 3-Locale Switching
   await page.getByTestId('tab-character').click();
   await page.getByTestId('header-settings-btn').click();
   await expect(page.getByTestId('settings-screen')).toBeVisible();
+  await expect(page.getByTestId('settings-update-card')).toBeVisible();
+  await expect(page.getByTestId('check-update-btn')).toBeVisible();
+
+  // Verify App Feedback card opens modal, validates & saves email without leaking to localStorage
+  await expect(page.getByTestId('settings-app-feedback-card')).toBeVisible();
+  await page.getByTestId('open-app-feedback-btn').click();
+  await expect(page.getByTestId('app-feedback-dialog')).toBeVisible();
+  await page.getByTestId('app-feedback-email-input').fill('invalid-email');
+  await page.getByTestId('save-app-feedback-email-btn').click();
+  await expect(page.getByTestId('app-feedback-email-error')).toBeVisible();
+  await page.getByTestId('app-feedback-email-input').fill('dev@example.com');
+  await page.getByTestId('app-feedback-summary-input').fill('Slot decoupling feedback');
+  await expect(page.getByTestId('app-feedback-subject-preview')).toContainText('sticker-foundry: [v');
+  await page.getByTestId('save-app-feedback-email-btn').click();
+  await page.locator('[data-testid="app-feedback-dialog"] button[aria-label]').first().click();
+  await expect(page.getByTestId('app-feedback-dialog')).toBeHidden();
+  await expect(page.getByTestId('app-feedback-status')).toContainText('dev@example.com');
 
   await page.getByTestId('settings-lang-en').click();
   await expect(page.getByTestId('settings-screen')).toContainText('Studio Settings');

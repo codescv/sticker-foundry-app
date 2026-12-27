@@ -1,0 +1,198 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { clearWebPrefs } from '../src/native/preferences';
+import {
+  APP_VERSION,
+  checkAndroidUpdate,
+  compareSemver,
+  isAllowedGithubReleaseUrl,
+} from '../src/native/updater';
+import {
+  exportRecentWebLogs,
+  getWebDiagStats,
+  recordWebDiag,
+  redactWebLog,
+  resetWebDiagLogForTests,
+} from '../src/native/webDiagLog';
+import {
+  buildAppFeedbackBody,
+  buildAppFeedbackEmail,
+  buildAppFeedbackSubject,
+  readAppFeedbackEmail,
+  sanitizeAttachmentName,
+  writeAppFeedbackEmail,
+} from '../src/net/appFeedback';
+import { normalizeRecipe } from '../src/net/patchOps';
+import {
+  getSlotCaption,
+  getSlotName,
+  hasDistinctCaption,
+  isTextlessSlot,
+} from '../src/net/slotLabels';
+
+afterEach(() => {
+  clearWebPrefs();
+  resetWebDiagLogForTests();
+  vi.restoreAllMocks();
+});
+
+describe('Decoupled slot name vs on-sticker caption', () => {
+  it('prefers meaning_word as slot name while keeping caption empty for textless stickers', () => {
+    const slot = { id: 's1', ord: 24, meaning_word: 'Happy Dance', caption: '' };
+    expect(getSlotName(slot)).toBe('Happy Dance');
+    expect(getSlotCaption(slot)).toBe('');
+    expect(isTextlessSlot(slot)).toBe(true);
+    expect(hasDistinctCaption(slot)).toBe(false);
+  });
+
+  it('recognizes distinct slot name and on-sticker caption text', () => {
+    const slot = { id: 's2', ord: 3, meaning_word: 'Question', caption: '???' };
+    expect(getSlotName(slot)).toBe('Question');
+    expect(getSlotCaption(slot)).toBe('???');
+    expect(isTextlessSlot(slot)).toBe(false);
+    expect(hasDistinctCaption(slot)).toBe(true);
+  });
+
+  it('falls back cleanly to caption, canon_key, or ordinal when meaning_word is absent', () => {
+    expect(getSlotName({ id: 's3', caption: 'Good Morning' })).toBe('Good Morning');
+    expect(getSlotName({ id: 's4', caption: '', canon_key: 'v2_24' })).toBe('v2_24');
+    expect(getSlotName({ id: 's5', caption: '', ordinal: 7 })).toBe('#07');
+  });
+
+  it('defaults caption_enabled to false in normalizeRecipe when fallbackCaption is empty', () => {
+    const textless = normalizeRecipe({}, '');
+    expect(textless.caption_enabled).toBe(false);
+    expect(textless.caption_text).toBe('');
+
+    const captioned = normalizeRecipe({}, 'Hello');
+    expect(captioned.caption_enabled).toBe(true);
+    expect(captioned.caption_text).toBe('Hello');
+
+    const explicitOn = normalizeRecipe({ caption: { enabled: true, text: '' } }, '');
+    expect(explicitOn.caption_enabled).toBe(true);
+  });
+});
+
+describe('Android APK updater helpers', () => {
+  it('compares SemVer strings accurately', () => {
+    expect(compareSemver('0.1.4', '0.1.3')).toBe(1);
+    expect(compareSemver('v0.1.4', '0.1.4')).toBe(0);
+    expect(compareSemver('0.1.3', '0.1.4')).toBe(-1);
+    expect(compareSemver('0.2.0', '0.1.99')).toBe(1);
+    expect(compareSemver('1.0.0', '0.9.9')).toBe(1);
+  });
+
+  it('enforces strict HTTPS port-443 GitHub host allowlist', () => {
+    expect(
+      isAllowedGithubReleaseUrl(
+        'https://github.com/codescv/sticker-foundry-app/releases/download/v0.1.4/sticker-foundry-0.1.4-release.apk',
+      ),
+    ).toBe(true);
+    expect(
+      isAllowedGithubReleaseUrl('https://objects.githubusercontent.com/assets/sticker-foundry.apk'),
+    ).toBe(true);
+    expect(isAllowedGithubReleaseUrl('http://github.com/codescv/sticker-foundry-app/a.apk')).toBe(false);
+    expect(isAllowedGithubReleaseUrl('https://evil.example.com/a.apk')).toBe(false);
+    expect(isAllowedGithubReleaseUrl('https://user:pass@github.com/a.apk')).toBe(false);
+    expect(isAllowedGithubReleaseUrl('https://github.com:8443/a.apk')).toBe(false);
+    expect(isAllowedGithubReleaseUrl('https://github.com/a.apk\r\nX-Test: 1')).toBe(false);
+  });
+
+  it('extracts allowlisted APK & SHA256SUMS assets from GitHub latest release API', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        tag_name: 'v0.1.5',
+        html_url: 'https://github.com/codescv/sticker-foundry-app/releases/tag/v0.1.5',
+        assets: [
+          {
+            name: 'evil.apk',
+            browser_download_url: 'https://evil.example.com/evil.apk',
+            size: 12345,
+          },
+          {
+            name: 'sticker-foundry-0.1.5-release.apk',
+            browser_download_url:
+              'https://github.com/codescv/sticker-foundry-app/releases/download/v0.1.5/sticker-foundry-0.1.5-release.apk',
+            size: 9876543,
+          },
+          {
+            name: 'SHA256SUMS.txt',
+            browser_download_url:
+              'https://github.com/codescv/sticker-foundry-app/releases/download/v0.1.5/SHA256SUMS.txt',
+            size: 100,
+          },
+        ],
+      }),
+    } as Response);
+
+    const res = await checkAndroidUpdate('0.1.4');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(res.hasUpdate).toBe(true);
+    expect(res.latestVersion).toBe('0.1.5');
+    expect(res.apkName).toBe('sticker-foundry-0.1.5-release.apk');
+    expect(res.apkSizeBytes).toBe(9876543);
+    expect(res.apkUrl).toContain('github.com');
+    expect(res.sha256SumsUrl).toContain('SHA256SUMS.txt');
+    expect(APP_VERSION).toBe('0.1.4');
+  });
+});
+
+describe('Settings App Feedback email helpers & Web diagnostic ring buffer', () => {
+  it('persists app feedback email via appPrefs with zero localStorage writes', async () => {
+    window.localStorage.clear();
+    expect(await readAppFeedbackEmail()).toBe('');
+    await writeAppFeedbackEmail('  dev@example.com  ');
+    expect(await readAppFeedbackEmail()).toBe('dev@example.com');
+    expect(window.localStorage.length).toBe(0);
+    await writeAppFeedbackEmail('');
+    expect(await readAppFeedbackEmail()).toBe('');
+  });
+
+  it('formats sticker-foundry subject, body, and sanitizes attachment filenames', () => {
+    expect(buildAppFeedbackSubject('  Canvas\nshift bug  ', 'v0.1.4')).toBe(
+      'sticker-foundry: [v0.1.4] Canvas shift bug',
+    );
+    expect(sanitizeAttachmentName('../../dir/screen\u0007shot.png')).toBe('screen shot.png');
+
+    const body = buildAppFeedbackBody({
+      summary: 'Canvas shift bug',
+      details: 'Steps to reproduce...',
+      version: '0.1.4',
+      platform: 'android',
+      includeLogs: true,
+      attachmentName: 'shot.png',
+    });
+    expect(body).toContain('Project: sticker-foundry');
+    expect(body).toContain('App: Sticker Foundry v0.1.4');
+    expect(body).toContain('Attachment: shot.png');
+    expect(body).toContain('Diagnostic Logs: recent ~10 min attached');
+
+    const composed = buildAppFeedbackEmail({
+      email: 'dev@example.com',
+      summary: 'Test',
+      version: '0.1.4',
+    });
+    expect(composed.subject).toBe('sticker-foundry: [v0.1.4] Test');
+    expect(composed.mailtoUrl.startsWith('mailto:dev%40example.com?')).toBe(true);
+  });
+
+  it('redacts secrets idempotently and exports recent diagnostic entries within window', () => {
+    const raw = 'Authorization: Bearer secretToken123456 password="my-secret" token=abcdef123456';
+    const once = redactWebLog(raw);
+    expect(once).not.toContain('secretToken123456');
+    expect(once).not.toContain('my-secret');
+    expect(once).not.toContain('abcdef123456');
+    expect(once).toContain('<redacted>');
+    expect(redactWebLog(once)).toBe(once);
+
+    const now = 1_700_000_000_000;
+    recordWebDiag('WS', 'old event', now - 900_000);
+    recordWebDiag('WS', 'recent Authorization: Bearer topsecretvalue999', now - 10_000);
+    expect(getWebDiagStats().entries).toBe(2);
+
+    const exported = exportRecentWebLogs(600_000, 48 * 1024, now);
+    expect(exported).not.toContain('old event');
+    expect(exported).toContain('[WS] recent Authorization: Bearer <redacted>');
+  });
+});

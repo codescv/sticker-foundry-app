@@ -4,6 +4,7 @@ import { Icon } from '../components/Icons';
 import { formatChipLabel } from '../i18n/chips';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
+import { getSlotCaption, getSlotName, hasDistinctCaption, isTextlessSlot } from '../net/slotLabels';
 import type { StickerSlot } from '../net/types';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
@@ -405,7 +406,7 @@ export function StickerBoardScreen() {
                   ) : (
                     <CachedStickerImg
                       src={thumbUrl}
-                      alt={slot.caption}
+                      alt={getSlotName(slot)}
                       className="sticker-img"
                       style={{ width: 92, height: 92 }}
                     />
@@ -423,12 +424,28 @@ export function StickerBoardScreen() {
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {slot.caption || slot.meaning_word || slot.canon_key || '-'}
+                      {getSlotName(slot)}
                     </span>
                     <span className="num-font" style={{ fontSize: 10, color: 'var(--taupe-soft)' }}>
                       v{champion?.seq ?? 1}
                     </span>
                   </div>
+                  {(isTextlessSlot(slot) || hasDistinctCaption(slot)) && (
+                    <div
+                      style={{
+                        marginTop: 2,
+                        fontSize: 10.5,
+                        color: isTextlessSlot(slot) ? 'var(--taupe-soft)' : 'var(--persimmon-deep)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {isTextlessSlot(slot)
+                        ? t('s2NoCaptionBadge')
+                        : t('s2StickerTextBadge', { text: getSlotCaption(slot) })}
+                    </div>
+                  )}
 
                   <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'nowrap' }}>
                     {st === 'awaiting_pick' && awaitingCandId ? (

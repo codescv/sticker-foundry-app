@@ -9,6 +9,7 @@ import { isValidEmail, launchOfflineFeedbackEmail } from '../native/feedback';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import { ApiError } from '../net/api';
 import { fileToBase64, uploadSignedMedia } from '../net/mediaUpload';
+import { getSlotCaption, getSlotName, hasDistinctCaption } from '../net/slotLabels';
 import { useAuthStore } from '../store/authStore';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
@@ -60,14 +61,15 @@ export function AgentEmailScreen({
     masterCandidates.find((r) => r.id === masterStudio?.locked_master_id || Boolean(r.locked) || r.is_master) ??
     masterCandidates[0];
 
+  const slotName = getSlotName(slot);
   const defaultSubject = useMemo(() => {
     const pName = activeProject?.name || 'Sticker Pack';
     if (scope === 'master') {
       return `[${pName}] Master Character Refinement`;
     }
     const ord = String(slot?.ordinal ?? slot?.ord ?? 1).padStart(2, '0');
-    return `[${pName}] #${ord} ${slot?.caption || ''} Revision Request`;
-  }, [activeProject?.name, scope, slot?.ordinal, slot?.ord, slot?.caption]);
+    return `[${pName}] #${ord} ${slotName} Revision Request`;
+  }, [activeProject?.name, scope, slot?.ordinal, slot?.ord, slotName]);
 
   const [selectedIntents, setSelectedIntents] = useState<string[]>(['clean_edge']);
   const [note, setNote] = useState('');
@@ -133,7 +135,9 @@ export function AgentEmailScreen({
       overrideBody ||
       [
         `Project: ${activeProject?.name || activeProjectId || ''}`,
-        scope === 'slot' && slot ? `Slot: #${String(slot.ord).padStart(2, '0')} ${slot.caption}` : 'Scope: Master',
+        scope === 'slot' && slot
+          ? `Slot: #${String(slot.ordinal ?? slot.ord ?? 1).padStart(2, '0')} ${slotName}${hasDistinctCaption(slot) ? ` (Caption: ${getSlotCaption(slot)})` : ''}`
+          : 'Scope: Master',
         selectedIntents.length > 0 ? `Intents: ${selectedIntents.join(', ')}` : '',
         '',
         note.trim(),
@@ -238,7 +242,7 @@ export function AgentEmailScreen({
           >
             <CachedStickerImg
               src={previewImgUrl}
-              alt={slot?.caption || targetRef?.label || 'Target'}
+              alt={slotName || targetRef?.label || 'Target'}
               className="sticker-img"
               style={{ width: 56, height: 56 }}
             />
@@ -247,7 +251,7 @@ export function AgentEmailScreen({
             <div style={{ fontSize: 15, fontWeight: 700 }}>
               {scope === 'master'
                 ? targetRef?.label || t('s5MasterScopeTag')
-                : `#${String(slot?.ordinal ?? slot?.ord ?? 1).padStart(2, '0')} ${slot?.caption || ''} · v${slot?.champion?.seq ?? 1}`}
+                : `#${String(slot?.ordinal ?? slot?.ord ?? 1).padStart(2, '0')} ${slotName} · v${slot?.champion?.seq ?? 1}`}
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--taupe)', marginTop: 2 }}>
               {activeProject?.name || ''}
