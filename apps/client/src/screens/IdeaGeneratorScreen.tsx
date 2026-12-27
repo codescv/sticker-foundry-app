@@ -81,6 +81,9 @@ export function IdeaGeneratorScreen() {
 
   useEffect(() => {
     knownSlotIdsRef.current = new Set();
+    setTheme(activeProject?.theme || '');
+    setEditingSlot(null);
+    setConfirmDeleteSlot(null);
   }, [activeProjectId]);
 
   useEffect(() => {
@@ -117,7 +120,7 @@ export function IdeaGeneratorScreen() {
     try {
       const api = getRuntime().api;
       const res = await api.ideateSlots(activeProjectId, {
-        theme: theme.trim() || t('s2ThemePlaceholder'),
+        theme: theme.trim(),
         count: requestedCount,
       });
 

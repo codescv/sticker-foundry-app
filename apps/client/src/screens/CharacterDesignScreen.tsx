@@ -161,6 +161,18 @@ export function CharacterDesignScreen() {
   }, []);
 
   useEffect(() => {
+    setSelectedCandidateId(null);
+    setRequirement('');
+    setThinkOptions([]);
+    setThinkModalOpen(false);
+    setRefActionTarget(null);
+    setPreviewRefTarget(null);
+    setEditingRefTarget(null);
+    setConfirmDeleteRef(null);
+    setConfirmDeleteCandidate(null);
+  }, [activeProjectId]);
+
+  useEffect(() => {
     if (!thinkingAi) {
       setThinkElapsedSec(0);
       return;
