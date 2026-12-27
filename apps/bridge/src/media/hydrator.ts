@@ -12,11 +12,25 @@ interface CacheEntry {
 }
 
 const STUDIO_MEDIA_URL_RE = /^\/api\/media\/([A-Za-z0-9_-]{1,64})\/([0-9a-f]{64})(?:\?(.*))?$/;
-const LAZY_SLOTS_LIST_KEYS = new Set(['atlas480_url', 'atlas240_url', 'video_url', 'atlas480', 'atlas240', 'video']);
+const LAZY_SLOTS_LIST_KEYS = new Set([
+  'atlas480_url',
+  'atlas240_url',
+  'video_url',
+  'kf_start_url',
+  'kf_end_url',
+  'nocap_url',
+  'media',
+  'atlas480',
+  'atlas240',
+  'video',
+  'kf_start',
+  'kf_end',
+  'frame0_nocap',
+]);
 
 const MAX_CACHE_ENTRIES = 4000;
 const EXPIRY_MARGIN_S = 180;
-const MAX_CONCURRENCY = 6;
+const MAX_CONCURRENCY = 10;
 
 /**
  * Rewrites Studio-local `/api/media/:pid/:sha` URLs in outgoing JSON bodies into
@@ -64,16 +78,8 @@ export class MediaHydrator {
     const qs = m[3] ? new URLSearchParams(m[3]) : null;
     const kind = qs?.get('k') ?? undefined;
 
-    let asset;
-    try {
-      asset = await this.studio.readAssetFile(projectId, sha256, kind);
-    } catch {
-      return rawUrl;
-    }
-    if (!asset) return rawUrl;
-
-    const ext = asset.filename.includes('.') ? asset.filename.slice(asset.filename.lastIndexOf('.') + 1).toLowerCase() : 'bin';
-    const cacheKey = `${projectId}:${sha256}:${ext}`;
+    // Content-addressed cache lookup BEFORE touching SQLite or disk.
+    const cacheKey = `${projectId}:${sha256}`;
     const hit = this.getCached(cacheKey);
     if (hit) return hit;
 
@@ -88,6 +94,9 @@ export class MediaHydrator {
 
     const work = (async (): Promise<string | null> => {
       try {
+        const asset = await this.studio.readAssetFile(projectId, sha256, kind);
+        if (!asset) return null;
+
         const ticket = await this.signer.signPut({
           purpose: 'cas_blob',
           project_id: projectId,
@@ -156,11 +165,14 @@ export class MediaHydrator {
         return;
       }
       const obj = node as Record<string, unknown>;
-      const hasGif240 = typeof obj.gif240_url === 'string' && obj.gif240_url.length > 0;
+      const hasListPreview =
+        (typeof obj.gif240_url === 'string' && obj.gif240_url.length > 0) ||
+        (typeof obj.thumb240_url === 'string' && obj.thumb240_url.length > 0) ||
+        (typeof obj.thumb_url === 'string' && obj.thumb_url.length > 0);
       for (const [k, v] of Object.entries(obj)) {
         if (policy === 'slots_list') {
           if (LAZY_SLOTS_LIST_KEYS.has(k)) continue;
-          if (k === 'gif480_url' && hasGif240) continue;
+          if (k === 'gif480_url' && hasListPreview) continue;
         }
         if (typeof v === 'string' && STUDIO_MEDIA_URL_RE.test(v)) {
           targets.push({ container: obj, key: k, url: v });

@@ -44,7 +44,6 @@ export function AgentEmailScreen({
   const relayOrigin = useAuthStore((s) => s.relayOrigin);
   const deviceToken = useAuthStore((s) => s.deviceToken);
   const agentEmail = useAuthStore((s) => s.agentEmail);
-  const emailRelayEnabled = useAuthStore((s) => s.emailRelayEnabled);
 
   const projects = useStudioStore((s) => s.projects);
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
@@ -347,92 +346,52 @@ export function AgentEmailScreen({
           </div>
         </section>
 
-        {/* Airmail Route Preview Card */}
-        <section className="mail-card" data-testid="airmail-preview-card">
-          <div className="airmail-stripe" />
-          <div style={{ padding: '12px 14px 13px' }}>
-            <div className="sec-row" style={{ marginBottom: 8 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
-                <Icon name="mail" size={14} color="var(--sky)" />
-                <span>{t('s5MailPreviewTitle')}</span>
-              </span>
-              <span className="info-pill">{t('s5RouteAutoTicket')}</span>
-            </div>
+        {/* Task Summary Card (No Mail/Envelope Visuals) */}
+        <section className="card" style={{ marginTop: 14, padding: '12px 14px' }} data-testid="agent-task-summary">
+          <div className="sec-row" style={{ marginBottom: 8 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
+              <Icon name="sparkle" size={14} color="var(--persimmon)" />
+              <span>{t('s5MailPreviewTitle')}</span>
+            </span>
+            <span className="info-pill">{t('s5RouteAutoTicket')}</span>
+          </div>
 
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '7px 0',
-                borderTop: '1px solid #F3EDE4',
-                fontSize: 12,
-              }}
-            >
-              <span style={{ width: 38, color: 'var(--taupe)', fontWeight: 600 }}>{t('s5MailTo')}</span>
-              {agentEmail ? (
-                <span
-                  className="num-font"
-                  style={{
-                    padding: '2px 9px',
-                    borderRadius: 8,
-                    background: 'var(--washi)',
-                    border: '1px solid #E6DDD0',
-                    fontSize: 11.5,
-                    color: 'var(--ink-2)',
-                  }}
-                  data-testid="airmail-recipient"
-                >
-                  {agentEmail}
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  className="warn-pill"
-                  onClick={() => pushSubScreen({ type: 'settings' })}
-                >
-                  {t('s5MailNoRecipient')}
-                </button>
-              )}
-            </div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '7px 0',
+              borderTop: '1px solid #F3EDE4',
+              fontSize: 12,
+            }}
+          >
+            <span style={{ width: 38, color: 'var(--taupe)', fontWeight: 600 }}>{t('s5MailSubject')}</span>
+            <input
+              type="text"
+              className="sf-input"
+              style={{ padding: '5px 8px', fontSize: 12, fontWeight: 600 }}
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              data-testid="email-subject-input"
+            />
+          </div>
 
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '7px 0',
-                borderTop: '1px solid #F3EDE4',
-                fontSize: 12,
-              }}
-            >
-              <span style={{ width: 38, color: 'var(--taupe)', fontWeight: 600 }}>{t('s5MailSubject')}</span>
-              <input
-                type="text"
-                className="sf-input"
-                style={{ padding: '5px 8px', fontSize: 12, fontWeight: 600 }}
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                data-testid="email-subject-input"
-              />
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '7px 0 0',
-                borderTop: '1px solid #F3EDE4',
-                fontSize: 12,
-              }}
-            >
-              <span style={{ width: 38, color: 'var(--taupe)', fontWeight: 600 }}>{t('s5MailAttachment')}</span>
-              <span className="safe-pill">
-                <Icon name="paperclip" size={11} />
-                <span>{attachmentObj ? t('s5AttachReady') : t('s5MailAttachDefault')}</span>
-              </span>
-            </div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '7px 0 0',
+              borderTop: '1px solid #F3EDE4',
+              fontSize: 12,
+            }}
+          >
+            <span style={{ width: 38, color: 'var(--taupe)', fontWeight: 600 }}>{t('s5MailAttachment')}</span>
+            <span className="safe-pill">
+              <Icon name="paperclip" size={11} />
+              <span>{attachmentObj ? t('s5AttachReady') : t('s5MailAttachDefault')}</span>
+            </span>
           </div>
         </section>
 
@@ -460,7 +419,7 @@ export function AgentEmailScreen({
                   style={{ width: 38, height: 38, objectFit: 'contain' }}
                 />
               ) : (
-                <Icon name="mail" size={18} color="var(--mint)" />
+                <Icon name="sparkle" size={18} color="var(--mint)" />
               )}
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -512,13 +471,7 @@ export function AgentEmailScreen({
           data-testid="send-agent-email-btn"
         >
           <Icon name="send" size={16} />
-          <span>
-            {sending
-              ? t('s5Sending')
-              : emailRelayEnabled
-                ? t('s5SendRelayBtn')
-                : t('s5SendRelayBtn')}
-          </span>
+          <span>{sending ? t('s5Sending') : t('s5SendRelayBtn')}</span>
         </button>
         <div style={{ textAlign: 'center', marginTop: 7, fontSize: 10.8, color: 'var(--taupe-soft)' }}>
           {t('s5SendFooter')}

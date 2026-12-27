@@ -1,6 +1,6 @@
 {
   "name": "@sticker-foundry/bridge",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "Sticker Foundry passive host bridge daemon, CLI, security guards, media hydrator, email relay, and E2E mock adapter.",

@@ -177,6 +177,13 @@ export class StudioTailer {
             ref_id: t.new_ref_id ?? t.target_ref_id,
             data: { project_id: t.project_id, ref_id: t.new_ref_id },
           });
+        } else if (t.scope === 'art' && t.album_id) {
+          this.opts.emitSseEvent(undefined, {
+            event: 'album_art.updated',
+            project_id: t.project_id,
+            ref_id: t.album_id,
+            data: { project_id: t.project_id, album_id: t.album_id, role: t.art_role },
+          });
         }
       }
     } catch {

@@ -154,7 +154,7 @@ export function StickerBoardScreen() {
               });
             }}
           >
-            <Icon name="mail" size={17} />
+            <Icon name="sparkle" size={17} />
             {repliedThreads.length > 0 && <span className="badge-dot">{repliedThreads.length}</span>}
           </button>
         </div>
@@ -500,7 +500,7 @@ export function StickerBoardScreen() {
                         })
                       }
                     >
-                      <Icon name="mail" size={11} color="var(--sky)" />
+                      <Icon name="sparkle" size={11} color="var(--sky)" />
                     </button>
                   </div>
                 </div>

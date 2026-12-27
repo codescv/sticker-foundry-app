@@ -241,27 +241,83 @@ export class EmailSender {
           briefPrompt = String(data?.prompt ?? '');
           briefTitle = String(data?.title ?? '');
         }
-      } else {
-        const targetRefId = req.target_ref_id!;
-        const briefRes = await this.opts.studio.dispatch({
-          method: 'POST',
-          pathname: `/api/projects/${req.project_id}/master/refine-handoff-brief`,
-          body: {
-            target_ref_id: targetRefId,
-            chips: req.chips ?? [],
-            feedback: req.note || (req.intent_tags?.join(', ') ?? 'Refine master'),
-          },
-        });
-        if (briefRes.status >= 400) {
-          return { status: briefRes.status, body: briefRes.body };
+      } else if (req.scope === 'master') {
+        if (req.target_ref_id) {
+          const briefRes = await this.opts.studio.dispatch({
+            method: 'POST',
+            pathname: `/api/projects/${req.project_id}/master/refine-handoff-brief`,
+            body: {
+              target_ref_id: req.target_ref_id,
+              chips: req.chips ?? [],
+              feedback: req.note || (req.intent_tags?.join(', ') ?? 'Refine master'),
+            },
+          });
+          if (briefRes.status >= 400) {
+            return { status: briefRes.status, body: briefRes.body };
+          }
+          const data = (briefRes.body as { data?: { prompt?: string; title?: string } })?.data;
+          briefPrompt = String(data?.prompt ?? '');
+          briefTitle = String(data?.title ?? '');
+        } else {
+          // Brand-new character candidate generation request routed to rear Agent.
+          const [projRes, studioRes] = await Promise.all([
+            this.opts.studio.dispatch({ method: 'GET', pathname: `/api/projects/${req.project_id}` }).catch(() => null),
+            this.opts.studio.dispatch({ method: 'GET', pathname: `/api/projects/${req.project_id}/master/studio` }).catch(() => null),
+          ]);
+          const projData = (projRes?.body as { data?: { name?: string }; name?: string } | null);
+          const projName = String(projData?.data?.name ?? projData?.name ?? req.project_id);
+          const studioData = (studioRes?.body as { data?: { refs?: Array<{ id?: string; label?: string }>; brief?: Record<string, unknown> } } | null)?.data;
+          const styleRefs = Array.isArray(studioData?.refs) ? studioData.refs : [];
+          briefTitle = `[${projName}] Character Master Candidate Request`;
+          const lines = [
+            '# Character Master Generation Brief',
+            `- Project: ${projName} (${req.project_id})`,
+            `- Task: Generate new transparent-background character master candidate(s) based on the project reference image(s) and user requirements, then register them into Sticker Foundry Studio as master candidates.`,
+          ];
+          if (req.style?.trim()) {
+            lines.push(`- Requested Art Direction: ${req.style.trim().replace(/[\r\n]+/g, ' ')}`);
+          }
+          if (styleRefs.length > 0) {
+            lines.push(
+              `- Project Reference Images (${styleRefs.length}): ${styleRefs
+                .map((r) => `${r.id || 'ref'}${r.label ? ` (${String(r.label).replace(/[\r\n]+/g, ' ')})` : ''}`)
+                .join(', ')}`,
+            );
+          }
+          briefPrompt = lines.join('\n');
         }
-        const data = (briefRes.body as { data?: { prompt?: string; title?: string } })?.data;
-        briefPrompt = String(data?.prompt ?? '');
-        briefTitle = String(data?.title ?? '');
+      } else {
+        // scope === 'art' (Storefront guide artwork revision request)
+        const albumId = req.album_id!;
+        const artRole = req.art_role!;
+        const [projRes, albumRes] = await Promise.all([
+          this.opts.studio.dispatch({ method: 'GET', pathname: `/api/projects/${req.project_id}` }).catch(() => null),
+          this.opts.studio.dispatch({ method: 'GET', pathname: `/api/albums/${albumId}` }).catch(() => null),
+        ]);
+        const projData = (projRes?.body as { data?: { name?: string }; name?: string } | null);
+        const projName = String(projData?.data?.name ?? projData?.name ?? req.project_id);
+        const albData = (albumRes?.body as { data?: { title?: string }; title?: string } | null);
+        const albTitle = String(albData?.data?.title ?? albData?.title ?? albumId);
+        briefTitle = `[${projName}] Guide Art (${artRole}) Revision Request`;
+        briefPrompt = [
+          '# Storefront Guide Art Revision Brief',
+          `- Project: ${projName} (${req.project_id})`,
+          `- Album: ${albTitle} (${albumId})`,
+          `- Art Role: ${artRole}`,
+          `- Task: Reprocess the "${artRole}" storefront guide artwork according to the user feedback below and update album_art for this album in Sticker Foundry Studio.`,
+        ].join('\n');
       }
 
+      const defaultScopeTitle =
+        req.scope === 'slot'
+          ? `Slot ${req.slot_id}`
+          : req.scope === 'art'
+            ? `Guide Art ${req.art_role}`
+            : req.target_ref_id
+              ? 'Master Refine'
+              : 'Master Generate';
       const safeSubject = sanitizeEmailSubject(
-        req.subject || briefTitle || `[Sticker Foundry] ${req.scope === 'slot' ? `Slot ${req.slot_id}` : 'Master Refine'} Request`,
+        req.subject || briefTitle || `[Sticker Foundry] ${defaultScopeTitle} Request`,
       );
       const fullBody = [briefPrompt.trim(), buildFencedUserFeedbackBlock(req.note, req.intent_tags)]
         .filter(Boolean)
@@ -344,7 +400,9 @@ export class EmailSender {
         const asset =
           req.scope === 'slot'
             ? await this.opts.studio.resolveSlotAttachment(req.project_id, req.slot_id!, req.candidate_id)
-            : await this.opts.studio.resolveMasterAttachment(req.project_id, req.target_ref_id!);
+            : req.scope === 'art'
+              ? await this.opts.studio.resolveAlbumArtAttachment(req.project_id, req.album_id!, req.art_role!)
+              : await this.opts.studio.resolveMasterAttachment(req.project_id, req.target_ref_id);
         if (asset && asset.bytes.length > 0 && asset.bytes.length <= LIMITS.EMAIL_ATTACHMENT_MAX_BYTES) {
           const safeBase = path.basename(asset.filename).replace(/[^A-Za-z0-9._-]/g, '_');
           attachmentName = safeBase || 'preview.png';
@@ -394,7 +452,11 @@ export class EmailSender {
       // 4. Record sent thread durably in BRIDGE_STATE_DIR/bridge_email_threads.json
       const threadId = newId('thr');
       const sentAt = Date.now();
-      const summary = (req.note.trim() || [...(req.chips ?? []), ...(req.intent_tags ?? [])].join(', ')).slice(0, 140);
+      const summary = (
+        req.note.trim() ||
+        req.style?.trim() ||
+        [...(req.chips ?? []), ...(req.intent_tags ?? [])].join(', ')
+      ).slice(0, 140);
       const thread: AgentThreadDto = {
         id: threadId,
         project_id: req.project_id,
@@ -403,6 +465,7 @@ export class EmailSender {
         base_candidate_id: baseCandidateId,
         base_seq: baseSeq,
         target_ref_id: req.scope === 'master' ? req.target_ref_id ?? null : null,
+        ...(req.scope === 'art' ? { album_id: req.album_id ?? null, art_role: req.art_role ?? null } : {}),
         subject: safeSubject,
         summary,
         sent_at: sentAt,

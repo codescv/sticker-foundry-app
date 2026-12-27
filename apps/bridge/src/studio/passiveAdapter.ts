@@ -10,6 +10,7 @@ import type {
   IngestedAssetDto,
   StudioActiveJob,
   StudioAdapter,
+  StudioArtReplyMatch,
   StudioAssetBytes,
   StudioCandidateReplyMatch,
   StudioDispatchRequest,
@@ -18,6 +19,12 @@ import type {
   StudioExportZip,
   StudioRefReplyMatch,
 } from './types';
+
+function canonicalArtRole(role: string): string {
+  if (role === 'tip') return 'reward_guide';
+  if (role === 'thanks') return 'reward_thanks';
+  return role;
+}
 
 interface StudioDbLike {
   schemaVersion: number;
@@ -389,8 +396,21 @@ export async function createPassiveStudioAdapter(opts: PassiveAdapterOptions): P
       };
     },
 
-    async resolveMasterAttachment(projectId: string, targetRefId: string): Promise<StudioAssetBytes | null> {
-      const ref = db.get('SELECT * FROM character_refs WHERE id = ? AND project_id = ?', [targetRefId, projectId]);
+    async resolveMasterAttachment(projectId: string, targetRefId?: string): Promise<StudioAssetBytes | null> {
+      const ref = targetRefId
+        ? db.get('SELECT * FROM character_refs WHERE id = ? AND project_id = ?', [targetRefId, projectId])
+        : db.get(
+            `SELECT * FROM character_refs
+             WHERE project_id = ? AND role = 'style_ref'
+             ORDER BY sort_order ASC, created_at ASC LIMIT 1`,
+            [projectId],
+          ) ??
+          db.get(
+            `SELECT * FROM character_refs
+             WHERE project_id = ? AND role IN ('master','master_alt')
+             ORDER BY locked DESC, created_at DESC LIMIT 1`,
+            [projectId],
+          );
       if (!ref?.asset_id) return null;
       const asset = db.get('SELECT * FROM assets WHERE id = ? AND project_id = ?', [ref.asset_id, projectId]);
       if (!asset) return null;
@@ -400,7 +420,28 @@ export async function createPassiveStudioAdapter(opts: PassiveAdapterOptions): P
         bytes,
         mime: String(asset.mime || 'image/png'),
         sha256: String(asset.sha256),
-        filename: `master_${targetRefId}${path.extname(fullPath) || '.png'}`,
+        filename: `master_${String(ref.id)}${path.extname(fullPath) || '.png'}`,
+      };
+    },
+
+    async resolveAlbumArtAttachment(projectId: string, albumId: string, artRole: string): Promise<StudioAssetBytes | null> {
+      const role = canonicalArtRole(artRole);
+      const asset = db.get(
+        `SELECT a.* FROM album_art aa
+         JOIN albums al ON al.id = aa.album_id
+         JOIN assets a ON a.id = aa.asset_id
+         WHERE aa.album_id = ? AND al.project_id = ? AND aa.role = ?
+         LIMIT 1`,
+        [albumId, projectId, role],
+      );
+      if (!asset) return null;
+      const fullPath = casMod.resolveAssetPath(opts.dataDir, asset);
+      const bytes: Buffer = await pathsMod.readFileNoFollow(fullPath, LIMITS.EMAIL_ATTACHMENT_MAX_BYTES);
+      return {
+        bytes,
+        mime: String(asset.mime || 'image/png'),
+        sha256: String(asset.sha256),
+        filename: `art_${albumId}_${role}${path.extname(fullPath) || '.png'}`,
       };
     },
 
@@ -496,22 +537,52 @@ export async function createPassiveStudioAdapter(opts: PassiveAdapterOptions): P
 
     async findMasterReplyRef(
       projectId: string,
-      targetRefId: string,
+      targetRefId: string | null,
       sentAt: number,
     ): Promise<StudioRefReplyMatch | null> {
-      const row = db.get(
-        `SELECT * FROM character_refs
-         WHERE project_id = ? AND role IN ('master','master_alt') AND (parent_ref_id = ? OR created_at > ?)
-         ORDER BY created_at DESC LIMIT 1`,
-        [projectId, targetRefId, sentAt],
-      );
-      if (!row || String(row.id) === targetRefId) return null;
+      const row = targetRefId
+        ? db.get(
+            `SELECT * FROM character_refs
+             WHERE project_id = ? AND role IN ('master','master_alt') AND (parent_ref_id = ? OR created_at > ?)
+             ORDER BY created_at DESC LIMIT 1`,
+            [projectId, targetRefId, sentAt],
+          )
+        : db.get(
+            `SELECT * FROM character_refs
+             WHERE project_id = ? AND role IN ('master','master_alt') AND created_at > ?
+             ORDER BY created_at DESC LIMIT 1`,
+            [projectId, sentAt],
+          );
+      if (!row || (targetRefId && String(row.id) === targetRefId)) return null;
       const asset = row.asset_id ? db.get('SELECT sha256, kind FROM assets WHERE id = ?', [row.asset_id]) : null;
       return {
         ref_id: String(row.id),
         label: String(row.label || 'Refined Master'),
         created_at: Number(row.created_at),
         preview_url: asset ? signer.signMediaUrl(projectId, String(asset.sha256), String(asset.kind)) : null,
+      };
+    },
+
+    async findArtReply(
+      projectId: string,
+      albumId: string,
+      artRole: string,
+      sentAt: number,
+    ): Promise<StudioArtReplyMatch | null> {
+      const role = canonicalArtRole(artRole);
+      const row = db.get(
+        `SELECT aa.created_at, a.sha256
+         FROM album_art aa
+         JOIN albums al ON al.id = aa.album_id
+         JOIN assets a ON a.id = aa.asset_id
+         WHERE aa.album_id = ? AND al.project_id = ? AND aa.role = ? AND aa.created_at > ?
+         LIMIT 1`,
+        [albumId, projectId, role, sentAt],
+      );
+      if (!row) return null;
+      return {
+        updated_at: Number(row.created_at),
+        preview_url: signer.signMediaUrl(projectId, String(row.sha256), 'static_art'),
       };
     },
 

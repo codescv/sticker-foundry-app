@@ -189,6 +189,19 @@ export class StudioApiClient {
     return data;
   }
 
+  async ideateMasterStyles(
+    pid: string,
+    payload: { brief_rev?: number; ideation_rev?: number; count?: number; mode?: 'fresh' | 'keep_edited' } = {},
+  ): Promise<{ run_id?: string; batch_id?: string; job_id?: string; concepts?: unknown[] }> {
+    const { data } = await this.call<{ run_id?: string; batch_id?: string; job_id?: string; concepts?: unknown[] }>({
+      method: 'POST',
+      path: `/api/projects/${encodeURIComponent(pid)}/master/ideate`,
+      headers: { 'idempotency-key': newIdempotencyKey() },
+      body: payload,
+    });
+    return data;
+  }
+
   async generateMasterCandidates(pid: string, payload: { style?: string; prompt?: string; count?: number }): Promise<unknown> {
     const { data } = await this.call({
       method: 'POST',
@@ -197,6 +210,13 @@ export class StudioApiClient {
       body: payload,
     });
     return data;
+  }
+
+  async deleteProjectRef(pid: string, rid: string): Promise<void> {
+    await this.call({
+      method: 'DELETE',
+      path: `/api/projects/${encodeURIComponent(pid)}/refs/${encodeURIComponent(rid)}`,
+    });
   }
 
   async ingestAssetFromMedia(
@@ -494,13 +514,16 @@ export class StudioApiClient {
     return data;
   }
 
-  // Screen 05 Agent Email Feedback
+  // Screen 05 Agent Request & Feedback
   async sendAgentEmail(payload: {
     project_id: string;
-    scope: 'slot' | 'master';
+    scope: 'slot' | 'master' | 'art';
     slot_id?: string;
     candidate_id?: string;
     target_ref_id?: string;
+    album_id?: string;
+    art_role?: string;
+    style?: string;
     chips?: string[];
     intent_tags?: string[];
     note: string;

@@ -32,10 +32,37 @@ interface StudioState {
   bootstrap: () => Promise<void>;
   selectProject: (pid: string) => Promise<void>;
   refreshProjectData: (pid?: string) => Promise<void>;
+  refreshSlotsOnly: (pid?: string) => Promise<void>;
+  refreshMasterOnly: (pid?: string) => Promise<void>;
   refreshAlbumData: (aid?: string) => Promise<void>;
   refreshThreads: (pid?: string) => Promise<void>;
+  appendSlotLocal: (slot: StickerSlot) => void;
+  patchSlotLocal: (slotId: string, patch: Partial<StickerSlot>) => void;
+  removeSlotLocal: (slotId: string) => void;
+  reorderSlotsLocal: (slotIds: string[]) => void;
+  removeMasterRefLocal: (refId: string) => void;
   handleSseEvent: (evt: SseEventMessage) => void;
   reset: () => void;
+}
+
+// Coalesced refresh timers prevent SSE event bursts from firing redundant RPC waves.
+let slotsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let masterRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let fullRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearCoalescedTimers() {
+  if (slotsRefreshTimer) {
+    clearTimeout(slotsRefreshTimer);
+    slotsRefreshTimer = null;
+  }
+  if (masterRefreshTimer) {
+    clearTimeout(masterRefreshTimer);
+    masterRefreshTimer = null;
+  }
+  if (fullRefreshTimer) {
+    clearTimeout(fullRefreshTimer);
+    fullRefreshTimer = null;
+  }
 }
 
 export const useStudioStore = create<StudioState>((set, get) => ({
@@ -81,6 +108,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   async selectProject(pid) {
+    clearCoalescedTimers();
     set({
       activeProjectId: pid,
       masterStudio: null,
@@ -111,6 +139,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       api.getExports(pid).catch(() => [] as ExportRecord[]),
     ]);
 
+    if (get().activeProjectId && get().activeProjectId !== pid) return;
+
     const currentAlbumId = get().activeAlbumId;
     const activeAlbumId =
       (currentAlbumId && albums.some((a) => a.id === currentAlbumId)
@@ -132,6 +162,29 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
+  async refreshSlotsOnly(pidArg) {
+    const pid = pidArg ?? get().activeProjectId;
+    if (!pid) return;
+    const slots = await getRuntime().api.getSlots(pid).catch(() => null);
+    if (!slots || (get().activeProjectId && get().activeProjectId !== pid)) return;
+    set({ slots });
+  },
+
+  async refreshMasterOnly(pidArg) {
+    const pid = pidArg ?? get().activeProjectId;
+    if (!pid) return;
+    const api = getRuntime().api;
+    const [masterStudio, threads] = await Promise.all([
+      api.getMasterStudio(pid).catch(() => null),
+      api.getAgentThreads(pid).catch(() => null),
+    ]);
+    if (get().activeProjectId && get().activeProjectId !== pid) return;
+    set((s) => ({
+      masterStudio: masterStudio ?? s.masterStudio,
+      threads: threads ?? s.threads,
+    }));
+  },
+
   async refreshAlbumData(aidArg) {
     const aid = aidArg ?? get().activeAlbumId;
     if (!aid) return;
@@ -150,6 +203,76 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({ threads });
   },
 
+  appendSlotLocal(slot) {
+    set((s) => {
+      if (s.slots.some((existing) => existing.id === slot.id)) {
+        return { slots: s.slots.map((existing) => (existing.id === slot.id ? { ...existing, ...slot } : existing)) };
+      }
+      return { slots: [...s.slots, slot] };
+    });
+  },
+
+  patchSlotLocal(slotId, patch) {
+    set((s) => ({
+      slots: s.slots.map((slot) =>
+        slot.id === slotId
+          ? {
+              ...slot,
+              ...patch,
+              concept: patch.concept ? { ...slot.concept, ...patch.concept } : slot.concept,
+            }
+          : slot,
+      ),
+    }));
+  },
+
+  removeSlotLocal(slotId) {
+    set((s) => ({
+      slots: s.slots
+        .filter((slot) => slot.id !== slotId)
+        .map((slot, idx) => ({ ...slot, ordinal: idx + 1, ord: idx + 1 })),
+    }));
+  },
+
+  reorderSlotsLocal(slotIds) {
+    set((s) => {
+      const byId = new Map(s.slots.map((slot) => [slot.id, slot]));
+      const reordered: StickerSlot[] = [];
+      for (const id of slotIds) {
+        const hit = byId.get(id);
+        if (hit) {
+          reordered.push(hit);
+          byId.delete(id);
+        }
+      }
+      for (const rest of byId.values()) reordered.push(rest);
+      return {
+        slots: reordered.map((slot, idx) => ({ ...slot, ordinal: idx + 1, ord: idx + 1 })),
+      };
+    });
+  },
+
+  removeMasterRefLocal(refId) {
+    set((s) => {
+      if (!s.masterStudio) return s;
+      const nextRefs = s.masterStudio.refs.filter((r) => r.id !== refId);
+      const nextCands = s.masterStudio.candidates?.filter((c) => c.id !== refId);
+      const lockedId =
+        s.masterStudio.locked_master_id === refId ? null : s.masterStudio.locked_master_id;
+      const lockedRefId =
+        s.masterStudio.locked_ref_id === refId ? null : s.masterStudio.locked_ref_id;
+      return {
+        masterStudio: {
+          ...s.masterStudio,
+          refs: nextRefs,
+          ...(nextCands !== undefined ? { candidates: nextCands } : {}),
+          locked_master_id: lockedId,
+          locked_ref_id: lockedRefId,
+        },
+      };
+    });
+  },
+
   handleSseEvent(evt) {
     const activePid = get().activeProjectId;
     if (evt.project_id && activePid && evt.project_id !== activePid) return;
@@ -158,7 +281,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     switch (evt.event) {
       case 'job.progress': {
         const slotId = typeof data.slot_id === 'string' ? data.slot_id : undefined;
+        const jobId = typeof data.job_id === 'string' ? data.job_id : undefined;
         const progress = typeof data.progress === 'number' ? data.progress : undefined;
+        const state = typeof data.state === 'string' ? data.state : 'running';
         const stage = typeof data.stage === 'string' ? data.stage : typeof data.kind === 'string' ? data.kind : undefined;
         if (slotId && progress !== undefined) {
           set((s) => ({
@@ -168,11 +293,66 @@ export const useStudioStore = create<StudioState>((set, get) => ({
                     ...slot,
                     progress,
                     ...(stage ? { stage } : {}),
-                    state: typeof data.state === 'string' ? data.state : 'running',
+                    state,
                   }
                 : slot,
             ),
           }));
+        }
+        if (jobId && progress !== undefined && get().masterStudio?.runs?.length) {
+          set((s) => {
+            if (!s.masterStudio?.runs) return s;
+            let changed = false;
+            const nextRuns = s.masterStudio.runs.map((run) => {
+              if (!run.jobs?.some((j) => j.id === jobId)) return run;
+              changed = true;
+              return {
+                ...run,
+                jobs: run.jobs.map((j) => (j.id === jobId ? { ...j, state, progress } : j)),
+              };
+            });
+            return changed ? { masterStudio: { ...s.masterStudio, runs: nextRuns } } : s;
+          });
+        }
+        break;
+      }
+
+      case 'slot.updated': {
+        if (slotsRefreshTimer) clearTimeout(slotsRefreshTimer);
+        slotsRefreshTimer = setTimeout(() => {
+          slotsRefreshTimer = null;
+          void get().refreshSlotsOnly();
+        }, 250);
+        break;
+      }
+
+      case 'refs.updated':
+      case 'master.studio_updated':
+      case 'master.run_started':
+      case 'master.locked': {
+        if (masterRefreshTimer) clearTimeout(masterRefreshTimer);
+        masterRefreshTimer = setTimeout(() => {
+          masterRefreshTimer = null;
+          void get().refreshMasterOnly();
+        }, 200);
+        break;
+      }
+
+      case 'album_art.updated': {
+        void get().refreshAlbumData();
+        void get().refreshThreads();
+        break;
+      }
+
+      case 'agent.thread_replied': {
+        void get().refreshThreads();
+        const scope = typeof data.scope === 'string' ? data.scope : undefined;
+        if (scope === 'master') {
+          void get().refreshMasterOnly();
+        } else if (scope === 'art') {
+          void get().refreshAlbumData();
+        } else {
+          void get().refreshSlotsOnly();
         }
         break;
       }
@@ -180,11 +360,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       case 'job.succeeded':
       case 'job.failed':
       case 'batch.updated':
-      case 'slot.updated':
-      case 'refs.updated':
-      case 'export.ready':
-      case 'agent.thread_replied': {
-        void get().refreshProjectData();
+      case 'export.ready': {
+        if (fullRefreshTimer) clearTimeout(fullRefreshTimer);
+        fullRefreshTimer = setTimeout(() => {
+          fullRefreshTimer = null;
+          void get().refreshProjectData();
+        }, 300);
         break;
       }
 
@@ -194,6 +375,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   reset() {
+    clearCoalescedTimers();
     set({
       loading: false,
       projects: [],

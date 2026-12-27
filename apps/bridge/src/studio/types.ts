@@ -73,6 +73,11 @@ export interface StudioRefReplyMatch {
   preview_url: string | null;
 }
 
+export interface StudioArtReplyMatch {
+  updated_at: number;
+  preview_url: string | null;
+}
+
 export interface StudioAdapter {
   readonly mode: BridgeMode;
   readonly schemaVersion: number;
@@ -88,11 +93,12 @@ export interface StudioAdapter {
   /** Resolve a ready export ZIP into bytes + sha256 (verified <= 100 MiB via O_NOFOLLOW). */
   resolveExportZip(exportId: string): Promise<StudioExportZip | null>;
 
-  /** Resolve primary visual attachment bytes for Screen 05 email feedback. */
+  /** Resolve primary visual attachment bytes for Agent feedback requests. */
   resolveSlotAttachment(projectId: string, slotId: string, candidateId?: string): Promise<StudioAssetBytes | null>;
-  resolveMasterAttachment(projectId: string, targetRefId: string): Promise<StudioAssetBytes | null>;
+  resolveMasterAttachment(projectId: string, targetRefId?: string): Promise<StudioAssetBytes | null>;
+  resolveAlbumArtAttachment(projectId: string, albumId: string, artRole: string): Promise<StudioAssetBytes | null>;
 
-  /** Resolve base candidate metadata for recording a new email thread. */
+  /** Resolve base candidate metadata for recording a new thread. */
   resolveSlotBaseCandidate(projectId: string, slotId: string, candidateId?: string): Promise<{ candidate_id: string | null; seq: number }>;
 
   /** Event & change queries used by `sync/tailer.ts`. */
@@ -100,7 +106,8 @@ export interface StudioAdapter {
   queryEventsSince(sinceSeq: number, limit: number): Promise<StudioEventRow[]>;
   queryActiveJobs(): Promise<StudioActiveJob[]>;
   findSlotReplyCandidate(projectId: string, slotId: string, baseSeq: number, sentAt: number): Promise<StudioCandidateReplyMatch | null>;
-  findMasterReplyRef(projectId: string, targetRefId: string, sentAt: number): Promise<StudioRefReplyMatch | null>;
+  findMasterReplyRef(projectId: string, targetRefId: string | null, sentAt: number): Promise<StudioRefReplyMatch | null>;
+  findArtReply(projectId: string, albumId: string, artRole: string, sentAt: number): Promise<StudioArtReplyMatch | null>;
 
   close(): Promise<void>;
 }

@@ -78,13 +78,23 @@ export async function reconcilePendingThreads(
         });
         if (updated) newlyReplied.push(updated);
       }
-    } else if (t.scope === 'master' && t.target_ref_id) {
-      const match = await studio.findMasterReplyRef(t.project_id, t.target_ref_id, t.sent_at);
+    } else if (t.scope === 'master') {
+      const match = await studio.findMasterReplyRef(t.project_id, t.target_ref_id ?? null, t.sent_at);
       if (match) {
         const updated = threads.markReplied(t.id, {
           replied_at: match.created_at,
           new_ref_id: match.ref_id,
           new_label: match.label,
+          preview_url: match.preview_url,
+        });
+        if (updated) newlyReplied.push(updated);
+      }
+    } else if (t.scope === 'art' && t.album_id && t.art_role) {
+      const match = await studio.findArtReply(t.project_id, t.album_id, t.art_role, t.sent_at);
+      if (match) {
+        const updated = threads.markReplied(t.id, {
+          replied_at: match.updated_at,
+          new_label: t.art_role,
           preview_url: match.preview_url,
         });
         if (updated) newlyReplied.push(updated);

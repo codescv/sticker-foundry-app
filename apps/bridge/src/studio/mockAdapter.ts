@@ -6,6 +6,7 @@ import type {
   IngestedAssetDto,
   StudioActiveJob,
   StudioAdapter,
+  StudioArtReplyMatch,
   StudioAssetBytes,
   StudioCandidateReplyMatch,
   StudioDispatchRequest,
@@ -14,6 +15,16 @@ import type {
   StudioExportZip,
   StudioRefReplyMatch,
 } from './types';
+
+function canonicalArtRole(role: string): 'banner' | 'cover' | 'icon' | 'reward_guide' | 'reward_thanks' | 'avatar' {
+  if (role === 'tip') return 'reward_guide';
+  if (role === 'thanks') return 'reward_thanks';
+  if (role === 'banner_jpg') return 'banner';
+  if (role === 'banner' || role === 'cover' || role === 'icon' || role === 'reward_guide' || role === 'reward_thanks' || role === 'avatar') {
+    return role;
+  }
+  return 'cover';
+}
 
 interface MockRecipe {
   route: 'i2v' | 'puppet';
@@ -177,6 +188,53 @@ interface MockPkMatch {
   created_at: number;
 }
 
+interface MockMasterConcept {
+  id: string;
+  title: string;
+  description: string;
+  why: string;
+  enabled: boolean;
+  source: 'ai' | 'user' | 'fallback';
+  edited: boolean;
+}
+
+interface MockMasterIdeation {
+  art_style: {
+    name: string;
+    description: string;
+    line: string;
+    palette: string;
+    palette_hex: string[];
+    shading: string;
+    proportions: string;
+  };
+  concepts: MockMasterConcept[];
+  ref_reading: Array<{ image: number; takeaway: string }>;
+  style_edited: boolean;
+  source_run_id: string | null;
+  generated_at: number | null;
+}
+
+interface MockMasterRun {
+  id: string;
+  project_id: string;
+  kind: 'ideate' | 'generate' | 'refine' | 'upload';
+  batch_id: string;
+  target_ref_id: string | null;
+  created_at: number;
+  dismissed: number;
+  request: Record<string, unknown>;
+  plan: Record<string, unknown>;
+  jobs: Array<{
+    id: string;
+    kind: string;
+    state: string;
+    progress: number;
+    error_message: string | null;
+    studio: { op: string; label: string };
+  }>;
+}
+
 interface MockProject {
   id: string;
   slug: string;
@@ -193,7 +251,15 @@ interface MockProject {
     style: string;
     palette: string;
     key_color: string;
+    persona?: string;
+    traits?: string;
+    usage?: string;
+    anchors?: string;
+    avoid?: string;
+    extra?: string;
+    concept_count?: number;
   };
+  masterIdeation: MockMasterIdeation;
   brief_rev: number;
   ideation_rev: number;
   created_at: number;
@@ -236,11 +302,13 @@ export interface MockStudioAdapter extends StudioAdapter {
   /** Simulate an out-of-band Agent reply creating candidate `v{seq+1}` on a slot (or refined `master_alt`). */
   simulateAgentReply(opts: {
     projectId?: string;
-    scope?: 'slot' | 'master';
+    scope?: 'slot' | 'master' | 'art';
     slotId?: string;
     targetRefId?: string;
+    albumId?: string;
+    artRole?: string;
     label?: string;
-  }): { candidate_id?: string; seq?: number; ref_id?: string };
+  }): { candidate_id?: string; seq?: number; ref_id?: string; art_role?: string };
 }
 
 /**
@@ -292,6 +360,52 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     lanes: { cpu: 2, video: 2, image: 3, llm: 2 },
   };
 
+  const defaultIdeation = (): MockMasterIdeation => ({
+    art_style: {
+      name: 'Flat Outlined Cel',
+      description: 'Clean expressive sticker outlines with soft cel shading',
+      line: 'Uniform dark espresso contour',
+      palette: 'Warm cream and soft accent colors',
+      palette_hex: [],
+      shading: 'Soft 2-tone cel',
+      proportions: '2-head chibi sticker silhouette',
+    },
+    concepts: [
+      {
+        id: 'c_seed_1',
+        title: 'Clean Flat Sticker',
+        description: 'Crisp thick outlines, vivid flat fills, clear 240px readability',
+        why: 'Reads sharply at small chat sizes',
+        enabled: true,
+        source: 'ai',
+        edited: false,
+      },
+      {
+        id: 'c_seed_2',
+        title: 'Soft Picture Book',
+        description: 'Gentle watercolor wash with warm textured contours',
+        why: 'Cozy hand-drawn warmth',
+        enabled: true,
+        source: 'ai',
+        edited: false,
+      },
+      {
+        id: 'c_seed_3',
+        title: 'Glossy Vinyl Toy',
+        description: 'Plump soft-3D vinyl figure look with subtle rim highlights',
+        why: 'Tactile collectible finish',
+        enabled: true,
+        source: 'ai',
+        edited: false,
+      },
+    ],
+    ref_reading: [],
+    style_edited: false,
+    source_run_id: null,
+    generated_at: now - 3600_000,
+  });
+
+  const masterRuns: MockMasterRun[] = [];
   const projects = new Map<string, MockProject>();
   projects.set(projectId, {
     id: projectId,
@@ -303,10 +417,13 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     settings: { autopilot: 'gate_keyframes', key_default: 'green' },
     masterBrief: {
       prompt: 'Chubby cream mochi cat with rosy cheeks and thick espresso ink outlines',
-      style: 'tactile_paper_craft',
+      style: 'flat_outline',
       palette: 'warm_washi_persimmon',
       key_color: 'green',
+      extra: '',
+      concept_count: 3,
     },
+    masterIdeation: defaultIdeation(),
     brief_rev: 1,
     ideation_rev: 1,
     created_at: now - 3600_000,
@@ -858,7 +975,8 @@ export function createMockStudioAdapter(): MockStudioAdapter {
         status: 'active',
         rev: 1,
         settings: { autopilot: 'gate_keyframes', key_default: 'green' },
-        masterBrief: { prompt: '', style: 'tactile_paper_craft', palette: 'warm_washi_persimmon', key_color: 'green' },
+        masterBrief: { prompt: '', style: 'flat_outline', palette: '', key_color: 'green', extra: '', concept_count: 3 },
+        masterIdeation: defaultIdeation(),
         brief_rev: 1,
         ideation_rev: 1,
         created_at: Date.now(),
@@ -896,7 +1014,16 @@ export function createMockStudioAdapter(): MockStudioAdapter {
           p.masterBrief = { ...p.masterBrief, ...b.brief };
           p.brief_rev += 1;
         }
-        if (b.ideation) p.ideation_rev += 1;
+        if (b.ideation && typeof b.ideation === 'object') {
+          const ide = b.ideation as Partial<MockMasterIdeation>;
+          p.masterIdeation = {
+            ...p.masterIdeation,
+            ...ide,
+            art_style: ide.art_style ? { ...p.masterIdeation.art_style, ...ide.art_style } : p.masterIdeation.art_style,
+            concepts: Array.isArray(ide.concepts) ? ide.concepts : p.masterIdeation.concepts,
+          };
+          p.ideation_rev += 1;
+        }
         p.updated_at = Date.now();
       }
       const pRefs = [...refs.values()].filter((r) => r.project_id === p.id);
@@ -909,12 +1036,12 @@ export function createMockStudioAdapter(): MockStudioAdapter {
         ideation_rev: p.ideation_rev,
         project_rev: p.rev,
         brief: p.masterBrief,
-        ideation: { concepts: ['Front standing smile', '3/4 warm wave', 'Playful bounce'] },
+        ideation: p.masterIdeation,
         refs: styleRefs,
         candidates: cands,
         other_refs: [],
         locked_master_id: locked?.id ?? null,
-        runs: [],
+        runs: masterRuns.filter((r) => r.project_id === p.id && r.dismissed === 0),
       });
     }
 
@@ -927,15 +1054,65 @@ export function createMockStudioAdapter(): MockStudioAdapter {
       }
       if (action === 'ideate') {
         const jobId = newId('job');
-        const proposals = [
-          'Front-facing standing mochi cat with big sparkle eyes',
-          'Slight 3/4 waving pose holding a tiny persimmon',
-          'Playful bounce pose with rosy cheeks',
+        const runId = newId('mrun');
+        const batchId = newId('batch');
+        const proposals: MockMasterConcept[] = [
+          {
+            id: `c_${ulid().slice(-6).toLowerCase()}`,
+            title: 'Warm Paper-Cut Cel',
+            description: 'Crisp espresso outlines with warm flat tones and tactile sticker edge',
+            why: 'Balances readability and character charm at 240px',
+            enabled: true,
+            source: 'ai',
+            edited: false,
+          },
+          {
+            id: `c_${ulid().slice(-6).toLowerCase()}`,
+            title: 'Soft Gouache Story',
+            description: 'Velvety matte gouache brush feel with pastel cheek blush',
+            why: 'Soft expressive warmth for everyday chat stickers',
+            enabled: true,
+            source: 'ai',
+            edited: false,
+          },
+          {
+            id: `c_${ulid().slice(-6).toLowerCase()}`,
+            title: 'Chibi Plush 3D',
+            description: 'Rounded soft-vinyl figure lighting with clean simplified shapes',
+            why: 'Playful dimensionality without cluttered noise',
+            enabled: true,
+            source: 'ai',
+            edited: false,
+          },
         ];
+        p.masterIdeation = {
+          ...p.masterIdeation,
+          art_style: {
+            ...p.masterIdeation.art_style,
+            name: proposals[0].title,
+            description: proposals[0].description,
+          },
+          concepts: proposals,
+          source_run_id: runId,
+          generated_at: Date.now(),
+        };
+        p.ideation_rev += 1;
+        masterRuns.unshift({
+          id: runId,
+          project_id: p.id,
+          kind: 'ideate',
+          batch_id: batchId,
+          target_ref_id: null,
+          created_at: Date.now(),
+          dismissed: 0,
+          request: { count: proposals.length },
+          plan: {},
+          jobs: [{ id: jobId, kind: 'brainstorm', state: 'succeeded', progress: 1, error_message: null, studio: { op: 'ideate', label: 'AI Style Ideation' } }],
+        });
         jobs.set(jobId, {
           id: jobId,
           project_id: p.id,
-          batch_id: null,
+          batch_id: batchId,
           slot_id: null,
           candidate_id: null,
           kind: 'master_ideate',
@@ -946,8 +1123,9 @@ export function createMockStudioAdapter(): MockStudioAdapter {
           created_at: Date.now(),
           updated_at: Date.now(),
         });
+        pushEvent('master.studio_updated', p.id, p.id, { project_id: p.id, run_id: runId, ideation_rev: p.ideation_rev });
         pushEvent('job.succeeded', p.id, jobId, { job_id: jobId, kind: 'master_ideate', concepts: proposals });
-        return ok({ job_id: jobId, concepts: proposals }, 202);
+        return ok({ run_id: runId, batch_id: batchId, job_id: jobId, concepts: proposals }, 202);
       }
       if (action === 'generate' || action === 'refine' || action === 'candidates') {
         const newRefId = `ref_master_${ulid().slice(-6).toLowerCase()}`;
@@ -1046,6 +1224,7 @@ export function createMockStudioAdapter(): MockStudioAdapter {
       }
       if (method === 'DELETE') {
         refs.delete(r.id);
+        pushEvent('refs.updated', r.project_id, r.id, { project_id: r.project_id, deleted: r.id });
         return ok({ deleted: true, ref_id: r.id });
       }
     }
@@ -1890,11 +2069,28 @@ export function createMockStudioAdapter(): MockStudioAdapter {
       return { bytes: hit.bytes, mime: hit.mime, sha256: hit.sha256, filename: `slot_${slotId}.png` };
     },
 
-    async resolveMasterAttachment(pid: string, targetRefId: string): Promise<StudioAssetBytes | null> {
-      const r = refs.get(targetRefId);
+    async resolveMasterAttachment(pid: string, targetRefId?: string): Promise<StudioAssetBytes | null> {
+      const r = targetRefId
+        ? refs.get(targetRefId)
+        : [...refs.values()]
+            .filter((item) => item.project_id === pid && item.role === 'style_ref')
+            .sort((a, b) => a.sort_order - b.sort_order || a.created_at - b.created_at)[0] ??
+          [...refs.values()]
+            .filter((item) => item.project_id === pid && (item.role === 'master' || item.role === 'master_alt'))
+            .sort((a, b) => b.locked - a.locked || b.created_at - a.created_at)[0];
       if (!r || r.project_id !== pid) return null;
       const hit = assetsByKey.get(`${pid}:${r.sha256}`) ?? fx.masterPrimary;
-      return { bytes: hit.bytes, mime: hit.mime, sha256: hit.sha256, filename: `master_${targetRefId}.png` };
+      return { bytes: hit.bytes, mime: hit.mime, sha256: hit.sha256, filename: `master_${r.id}.png` };
+    },
+
+    async resolveAlbumArtAttachment(pid: string, albumId: string, artRole: string): Promise<StudioAssetBytes | null> {
+      const a = albums.get(albumId);
+      if (!a || a.project_id !== pid) return null;
+      const role = canonicalArtRole(artRole);
+      const art = a.art.find((item) => item.role === role);
+      if (!art) return null;
+      const hit = assetsByKey.get(`${pid}:${art.sha256}`) ?? fx.staticArt[role] ?? fx.masterPrimary;
+      return { bytes: hit.bytes, mime: hit.mime, sha256: hit.sha256, filename: `art_${albumId}_${role}.png` };
     },
 
     async resolveSlotBaseCandidate(pid: string, slotId: string, candidateId?: string): Promise<{ candidate_id: string | null; seq: number }> {
@@ -1949,14 +2145,14 @@ export function createMockStudioAdapter(): MockStudioAdapter {
       };
     },
 
-    async findMasterReplyRef(pid: string, targetRefId: string, sentAt: number): Promise<StudioRefReplyMatch | null> {
+    async findMasterReplyRef(pid: string, targetRefId: string | null, sentAt: number): Promise<StudioRefReplyMatch | null> {
       const match = [...refs.values()]
         .filter(
           (r) =>
             r.project_id === pid &&
             (r.role === 'master' || r.role === 'master_alt') &&
-            r.id !== targetRefId &&
-            (r.parent_ref_id === targetRefId || r.created_at > sentAt),
+            (!targetRefId || r.id !== targetRefId) &&
+            ((targetRefId && r.parent_ref_id === targetRefId) || r.created_at > sentAt),
         )
         .sort((a, b) => b.created_at - a.created_at)[0];
       if (!match) return null;
@@ -1968,9 +2164,29 @@ export function createMockStudioAdapter(): MockStudioAdapter {
       };
     },
 
+    async findArtReply(pid: string, albumId: string, artRole: string, sentAt: number): Promise<StudioArtReplyMatch | null> {
+      const a = albums.get(albumId);
+      if (!a || a.project_id !== pid || a.updated_at <= sentAt) return null;
+      const role = canonicalArtRole(artRole);
+      const art = a.art.find((item) => item.role === role);
+      if (!art) return null;
+      return {
+        updated_at: a.updated_at,
+        preview_url: mediaUrl(pid, art.sha256, 'static_art'),
+      };
+    },
+
     simulateAgentReply(opts) {
       const pid = opts.projectId ?? projectId;
       const scope = opts.scope ?? 'slot';
+      if (scope === 'art') {
+        const aid = opts.albumId ?? 'alb_01';
+        const role = canonicalArtRole(opts.artRole ?? 'banner');
+        const a = albums.get(aid);
+        if (!a) throw new Error(`Album not found: ${aid}`);
+        a.updated_at = Date.now() + 10;
+        return { art_role: role };
+      }
       if (scope === 'master') {
         const refId = `ref_agent_${ulid().slice(-6).toLowerCase()}`;
         registerAsset(pid, fx.masterAltB);
@@ -1983,9 +2199,9 @@ export function createMockStudioAdapter(): MockStudioAdapter {
           locked: 0,
           epoch: 3,
           label: opts.label || 'Agent Refined Master',
-          note: 'Refined per email request',
+          note: 'Refined per agent request',
           sort_order: refs.size + 1,
-          parent_ref_id: opts.targetRefId ?? 'ref_master_01',
+          parent_ref_id: opts.targetRefId ?? null,
           width: fx.masterAltB.width,
           height: fx.masterAltB.height,
           mime: fx.masterAltB.mime,

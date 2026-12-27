@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icons';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
+import type { StickerSlot } from '../net/types';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
 import { useT, useUiStore } from '../store/uiStore';
@@ -15,6 +16,11 @@ export function IdeaGeneratorScreen() {
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const slots = useStudioStore((s) => s.slots);
   const refreshProjectData = useStudioStore((s) => s.refreshProjectData);
+  const refreshSlotsOnly = useStudioStore((s) => s.refreshSlotsOnly);
+  const appendSlotLocal = useStudioStore((s) => s.appendSlotLocal);
+  const patchSlotLocal = useStudioStore((s) => s.patchSlotLocal);
+  const removeSlotLocal = useStudioStore((s) => s.removeSlotLocal);
+  const reorderSlotsLocal = useStudioStore((s) => s.reorderSlotsLocal);
   const activeProject = projects.find((p) => p.id === activeProjectId);
 
   const [theme, setTheme] = useState(activeProject?.theme || '');
@@ -24,11 +30,38 @@ export function IdeaGeneratorScreen() {
   const [editCaption, setEditCaption] = useState('');
   const [editAction, setEditAction] = useState('');
   const [ideating, setIdeating] = useState(false);
+  const [addingSlot, setAddingSlot] = useState(false);
+  const [savingSlotId, setSavingSlotId] = useState<string | null>(null);
+  const [confirmDeleteSlot, setConfirmDeleteSlot] = useState<StickerSlot | null>(null);
+  const [deletingSlotId, setDeletingSlotId] = useState<string | null>(null);
   const [startingBatch, setStartingBatch] = useState(false);
 
+  const addSlotLockRef = useRef(false);
+  const knownSlotIdsRef = useRef<Set<string>>(new Set());
+  const slotRowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  // Sync selectedIds cleanly: auto-select newly appearing slots, prune removed ones, keep manual deselections.
   useEffect(() => {
-    setSelectedIds(new Set(slots.map((s) => s.id)));
+    const currentIds = new Set(slots.map((s) => s.id));
+    setSelectedIds((prev) => {
+      if (knownSlotIdsRef.current.size === 0) {
+        knownSlotIdsRef.current = currentIds;
+        return new Set(currentIds);
+      }
+      const next = new Set<string>();
+      for (const id of currentIds) {
+        if (prev.has(id) || !knownSlotIdsRef.current.has(id)) {
+          next.add(id);
+        }
+      }
+      knownSlotIdsRef.current = currentIds;
+      return next;
+    });
   }, [slots]);
+
+  useEffect(() => {
+    knownSlotIdsRef.current = new Set();
+  }, [activeProjectId]);
 
   useEffect(() => {
     if (activeProject?.theme && !theme) {
@@ -69,7 +102,7 @@ export function IdeaGeneratorScreen() {
         showToast(t('s2Ideating'), 'ink');
       }
       void hapticSuccess();
-      await refreshProjectData(activeProjectId);
+      await refreshSlotsOnly(activeProjectId);
     } catch (err) {
       showToast(errorText(err, t), 'danger');
     } finally {
@@ -78,43 +111,80 @@ export function IdeaGeneratorScreen() {
   };
 
   const handleAddSlot = async () => {
-    if (!activeProjectId) return;
+    if (!activeProjectId || addingSlot || addSlotLockRef.current) return;
+    addSlotLockRef.current = true;
+    setAddingSlot(true);
+    void hapticTap();
     try {
       const created = await getRuntime().api.createSlot(activeProjectId, {
         caption: `#${slots.length + 1}`,
         concept: { motion: t('s2ActionPlaceholder'), mood: 'happy' },
       });
-      showToast(t('s2SlotAdded'), 'mint');
-      await refreshProjectData(activeProjectId);
       if (created?.id) {
+        appendSlotLocal({
+          ...created,
+          ordinal: created.ordinal ?? created.ord ?? slots.length + 1,
+          ord: created.ord ?? created.ordinal ?? slots.length + 1,
+        });
         setEditingSlotId(created.id);
         setEditCaption(created.caption);
         setEditAction(created.concept?.motion || created.action || '');
+        requestAnimationFrame(() => {
+          slotRowRefs.current.get(created.id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
       }
+      showToast(t('s2SlotAdded'), 'mint');
     } catch (err) {
       showToast(errorText(err, t), 'danger');
+    } finally {
+      addSlotLockRef.current = false;
+      setAddingSlot(false);
     }
   };
 
   const handleSaveSlotEdit = async (slotId: string) => {
+    if (savingSlotId) return;
+    setSavingSlotId(slotId);
+    const nextCaption = editCaption.trim() || '#1';
+    const nextMotion = editAction.trim();
     try {
-      await getRuntime().api.patchSlot(slotId, {
-        caption: editCaption.trim() || '#1',
-        concept: { motion: editAction.trim() },
+      const updated = await getRuntime().api.patchSlot(slotId, {
+        caption: nextCaption,
+        concept: { motion: nextMotion },
+      });
+      patchSlotLocal(slotId, {
+        ...updated,
+        caption: updated?.caption ?? nextCaption,
+        concept: updated?.concept ?? { motion: nextMotion },
       });
       setEditingSlotId(null);
-      await refreshProjectData(activeProjectId ?? undefined);
     } catch (err) {
       showToast(errorText(err, t), 'danger');
+    } finally {
+      setSavingSlotId(null);
     }
   };
 
-  const handleDeleteSlot = async (slotId: string) => {
+  const handleConfirmDeleteSlot = async () => {
+    if (!confirmDeleteSlot || deletingSlotId) return;
+    const target = confirmDeleteSlot;
+    setDeletingSlotId(target.id);
     try {
-      await getRuntime().api.deleteSlot(slotId);
-      await refreshProjectData(activeProjectId ?? undefined);
+      await getRuntime().api.deleteSlot(target.id);
+      removeSlotLocal(target.id);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(target.id);
+        return next;
+      });
+      if (editingSlotId === target.id) setEditingSlotId(null);
+      setConfirmDeleteSlot(null);
+      void hapticSuccess();
+      showToast(t('s2SlotDeleted'), 'mint');
     } catch (err) {
       showToast(errorText(err, t), 'danger');
+    } finally {
+      setDeletingSlotId(null);
     }
   };
 
@@ -125,11 +195,12 @@ export function IdeaGeneratorScreen() {
     const ids = slots.map((s) => s.id);
     const [moved] = ids.splice(index, 1);
     ids.splice(target, 0, moved);
+    reorderSlotsLocal(ids);
     try {
       await getRuntime().api.reorderSlots(activeProjectId, ids);
-      await refreshProjectData(activeProjectId);
     } catch (err) {
       showToast(errorText(err, t), 'danger');
+      await refreshSlotsOnly(activeProjectId);
     }
   };
 
@@ -159,11 +230,12 @@ export function IdeaGeneratorScreen() {
           <button
             type="button"
             className="soft-pill white"
+            disabled={addingSlot || !activeProjectId}
             onClick={() => void handleAddSlot()}
             data-testid="add-slot-btn"
           >
-            <Icon name="plus" size={12} color="var(--persimmon)" strokeWidth={2.5} />
-            <span>{t('s2AddSlot')}</span>
+            <Icon name={addingSlot ? 'spinner' : 'plus'} size={12} color="var(--persimmon)" strokeWidth={2.5} />
+            <span>{addingSlot ? t('s2AddingSlot') : t('s2AddSlot')}</span>
           </button>
         </header>
 
@@ -238,6 +310,10 @@ export function IdeaGeneratorScreen() {
               return (
                 <div
                   key={slot.id}
+                  ref={(el) => {
+                    if (el) slotRowRefs.current.set(slot.id, el);
+                    else slotRowRefs.current.delete(slot.id);
+                  }}
                   className={`slot-row${editing ? ' focused' : ''}`}
                   data-testid={`idea-slot-${slot.id}`}
                 >
@@ -295,6 +371,7 @@ export function IdeaGeneratorScreen() {
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
+                          disabled={savingSlotId === slot.id}
                           onClick={() => void handleSaveSlotEdit(slot.id)}
                           data-testid={`slot-save-btn-${slot.id}`}
                         >
@@ -361,6 +438,7 @@ export function IdeaGeneratorScreen() {
                   <button
                     type="button"
                     aria-label={t('delete')}
+                    data-testid={`delete-slot-btn-${slot.id}`}
                     style={{
                       width: 28,
                       height: 28,
@@ -370,7 +448,10 @@ export function IdeaGeneratorScreen() {
                       justifyContent: 'center',
                       color: '#B9AEA3',
                     }}
-                    onClick={() => void handleDeleteSlot(slot.id)}
+                    onClick={() => {
+                      void hapticTap();
+                      setConfirmDeleteSlot(slot);
+                    }}
                   >
                     <Icon name="trash" size={14} />
                   </button>
@@ -399,6 +480,80 @@ export function IdeaGeneratorScreen() {
           </span>
         </button>
       </div>
+
+      {/* In-App Delete Slot Confirmation Modal */}
+      {confirmDeleteSlot && (
+        <div
+          className="modal-backdrop center"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('s2DeleteConfirmTitle')}
+          onClick={() => {
+            if (!deletingSlotId) setConfirmDeleteSlot(null);
+          }}
+        >
+          <div
+            className="modal-sheet"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="confirm-delete-slot-modal"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 13,
+                  background: 'var(--danger-soft)',
+                  border: '1px solid var(--danger-ring)',
+                  color: 'var(--danger)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <Icon name="trash" size={18} />
+              </div>
+              <div style={{ fontSize: 16, fontWeight: 700 }}>{t('s2DeleteConfirmTitle')}</div>
+            </div>
+
+            <p style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.55 }}>
+              {t('s2DeleteConfirmBody', {
+                ord: String(
+                  confirmDeleteSlot.ordinal ??
+                    confirmDeleteSlot.ord ??
+                    slots.findIndex((s) => s.id === confirmDeleteSlot.id) + 1,
+                ).padStart(2, '0'),
+                caption: confirmDeleteSlot.caption || confirmDeleteSlot.id,
+              })}
+            </p>
+
+            <div style={{ marginTop: 16, display: 'flex', gap: 10 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ flex: 1 }}
+                disabled={Boolean(deletingSlotId)}
+                onClick={() => setConfirmDeleteSlot(null)}
+                data-testid="cancel-delete-slot-btn"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-soft"
+                style={{ flex: 1.25, fontWeight: 700 }}
+                disabled={Boolean(deletingSlotId)}
+                onClick={() => void handleConfirmDeleteSlot()}
+                data-testid="confirm-delete-slot-btn"
+              >
+                <Icon name="trash" size={15} />
+                <span>{deletingSlotId ? t('s2DeletingSlot') : t('delete')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

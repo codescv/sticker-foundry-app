@@ -70,6 +70,9 @@ describe('i18n parity, protocol chip coverage, localized errors & zero-emoji inv
       [new ApiError(404, 'NOT_FOUND', 'Route not allowlisted'), 'errNotFound'],
       [new ApiError(400, 'INVALID_PATCH_OP', 'Disallowed pointer'), 'errBadRequest'],
       [new ApiError(429, 'BUSY', 'Busy'), 'errBusy'],
+      [new ApiError(409, 'JOBS_ACTIVE', 'Jobs active'), 'errJobsActive'],
+      [new ApiError(422, 'INPUT_REQUIRED', 'Input required'), 'errInputRequired'],
+      [new ApiError(409, 'STALE_REVISION', 'Stale rev'), 'errStaleRevision'],
       [new ApiError(504, 'RPC_TIMEOUT', 'Host bridge RPC timed out'), 'errTimeout'],
       [new ApiError(401, 'UNAUTHORIZED', 'Unauthorized'), 'errUnauthorized'],
       [new Error('Random raw english exception'), 'errGeneric'],
@@ -98,6 +101,24 @@ describe('i18n parity, protocol chip coverage, localized errors & zero-emoji inv
       const match = EMOJI_RE.exec(text);
       if (match) {
         violations.push(`${path.relative(SRC_ROOT, file)}: found "${match[0]}"`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('never exposes email/mail wording or hardcoded fur/accessory copy in any locale dictionary', () => {
+    const emailRe = /邮件|发信|邮箱|回信|收件|\b(e-?mail|gmail|mail)\b|メール|宛先/i;
+    const forbiddenCopyRe = /毛色|配饰特征/;
+    const violations: string[] = [];
+    for (const loc of SUPPORTED_LOCALES) {
+      const dict = DICTS[loc];
+      for (const [key, val] of Object.entries(dict)) {
+        if (emailRe.test(val)) {
+          violations.push(`${loc}.${key} exposes email wording: "${val}"`);
+        }
+        if (forbiddenCopyRe.test(val)) {
+          violations.push(`${loc}.${key} contains non-generic copy: "${val}"`);
+        }
       }
     }
     expect(violations).toEqual([]);

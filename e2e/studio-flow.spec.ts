@@ -46,14 +46,65 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   // 2. Screen 01 Character Design
   await expect(page.getByTestId('screen-character')).toBeVisible();
   await expect(page.getByTestId('master-hero-card')).toBeVisible();
+  // Verify non-generic copy and email wording are absent from Character UI
+  await expect(page.getByTestId('screen-character')).not.toContainText('毛色');
+  await expect(page.getByTestId('screen-character')).not.toContainText('邮件');
+  await expect(page.getByTestId('screen-character')).not.toContainText('Email');
+
+  // Presets + custom free-text art direction + AI style ideation
   await page.getByTestId('style-pill-watercolor').click();
   await page.getByTestId('style-pill-flat_outline').click();
+  await page.getByTestId('custom-style-input').fill('Warm retro storybook cel');
+  await page.getByTestId('ai-ideate-style-btn').click();
+  const firstAiStyle = page.locator('[data-testid^="ai-style-option-"]').first();
+  await expect(firstAiStyle).toBeVisible();
+  await firstAiStyle.click();
+
+  // Delete candidate character with confirmation modal (cancel keeps it, confirm deletes it)
+  const altDeleteBtn = page.locator('[data-testid^="master-alt-"] [data-testid^="delete-candidate-btn-"]').first();
+  if (await altDeleteBtn.isVisible().catch(() => false)) {
+    const beforeAlts = await page.locator('[data-testid^="master-alt-"]').count();
+    await altDeleteBtn.click();
+    await expect(page.getByTestId('confirm-delete-candidate-modal')).toBeVisible();
+    await page.getByTestId('cancel-delete-candidate-btn').click();
+    await expect(page.getByTestId('confirm-delete-candidate-modal')).toBeHidden();
+    expect(await page.locator('[data-testid^="master-alt-"]').count()).toBe(beforeAlts);
+
+    await altDeleteBtn.click();
+    await expect(page.getByTestId('confirm-delete-candidate-modal')).toBeVisible();
+    await page.getByTestId('confirm-delete-candidate-btn').click();
+    await expect(page.getByTestId('confirm-delete-candidate-modal')).toBeHidden();
+    await expect(page.locator('[data-testid^="master-alt-"]')).toHaveCount(beforeAlts - 1);
+  }
+
+  // Submit requirement directly to rear Agent from Character tab -> shows inline progress card
+  await page.getByTestId('master-requirement-input').fill('Bright lively standing pose matching reference');
+  await page.getByTestId('generate-master-btn').click();
+  await expect(page.getByTestId('master-progress-card')).toBeVisible();
 
   // 3. Screen 02 Idea & Slot Generator
   await page.getByTestId('tab-ideas').click();
   await expect(page.getByTestId('screen-ideas')).toBeVisible();
   await page.getByTestId('pack-count-24').click();
   await page.getByTestId('pack-count-16').click();
+
+  // Fast Add Slot + Delete Confirmation Modal (cancel keeps slot, confirm deletes slot)
+  const slotsBeforeAdd = await page.locator('[data-testid^="idea-slot-"]').count();
+  await page.getByTestId('add-slot-btn').click();
+  await expect(page.locator('[data-testid^="idea-slot-"]')).toHaveCount(slotsBeforeAdd + 1);
+  const lastDeleteBtn = page.locator('[data-testid^="delete-slot-btn-"]').last();
+  await lastDeleteBtn.click();
+  await expect(page.getByTestId('confirm-delete-slot-modal')).toBeVisible();
+  await page.getByTestId('cancel-delete-slot-btn').click();
+  await expect(page.getByTestId('confirm-delete-slot-modal')).toBeHidden();
+  await expect(page.locator('[data-testid^="idea-slot-"]')).toHaveCount(slotsBeforeAdd + 1);
+
+  await lastDeleteBtn.click();
+  await expect(page.getByTestId('confirm-delete-slot-modal')).toBeVisible();
+  await page.getByTestId('confirm-delete-slot-btn').click();
+  await expect(page.getByTestId('confirm-delete-slot-modal')).toBeHidden();
+  await expect(page.locator('[data-testid^="idea-slot-"]')).toHaveCount(slotsBeforeAdd);
+
   await page.getByTestId('ideate-btn').click();
 
   // 4. Screen 03 Sticker Board
@@ -107,15 +158,17 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   await expect(page.getByTestId('screen-version-pk')).toBeVisible();
   await page.getByTestId('pk-adopt-right-btn').click();
 
-  // 7. Screen 05 Email Agent Feedback
+  // 7. Screen 05 Agent Feedback (zero airmail/email wording)
   await expect(page.getByTestId('screen-fine-tune')).toBeVisible();
   await page.getByTestId('finetune-email-btn').click();
   await expect(page.getByTestId('screen-agent-email')).toBeVisible();
-  await expect(page.getByTestId('airmail-preview-card')).toBeVisible();
+  await expect(page.getByTestId('agent-task-summary')).toBeVisible();
+  await expect(page.getByTestId('screen-agent-email')).not.toContainText('邮件');
+  await expect(page.getByTestId('screen-agent-email')).not.toContainText('Email');
   await page.getByTestId('email-note-input').fill('Please refine edge matte cleanly');
   await page.getByTestId('send-agent-email-btn').click();
 
-  // Verify fake EMAIL_CMD wrapper captured the email (zero real emails)
+  // Verify fake backend dispatch wrapper captured the request (zero real emails)
   await expect
     .poll(() => existsSync(stack.emailLogPath) && readFileSync(stack.emailLogPath, 'utf8').trim().length > 0)
     .toBe(true);
@@ -123,10 +176,21 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   await page.getByTestId('email-back-btn').click();
   await page.getByTestId('finetune-back-btn').click();
 
-  // 8. Screen 06 Export WeChat Release ZIP
+  // 8. Screen 06 Export WeChat Release ZIP + Enlarged Guide Art Feedback Modal
   await page.getByTestId('tab-export').click();
   await expect(page.getByTestId('screen-export')).toBeVisible();
   await expect(page.getByTestId('readiness-checklist')).toBeVisible();
+
+  // Tapping guide art opens enlarged modal (NOT immediate re-render) and submits feedback to Agent
+  await page.getByTestId('art-tile-banner').click();
+  await expect(page.getByTestId('art-preview-modal')).toBeVisible();
+  await page.getByTestId('art-feedback-input').fill('Enlarge character and brighten background');
+  await page.getByTestId('art-feedback-submit-btn').click();
+  await expect(page.getByTestId('art-preview-modal')).toBeHidden();
+  await expect
+    .poll(() => readFileSync(stack.emailLogPath, 'utf8').includes('Storefront Guide Art Revision Brief'))
+    .toBe(true);
+
   const downloadPromise = page.waitForEvent('download');
   await page.getByTestId('export-save-zip-btn').click();
   const download = await downloadPromise;

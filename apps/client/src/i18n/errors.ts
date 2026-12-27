@@ -13,7 +13,10 @@ export function errorText(err: unknown, t: TranslateFn): string {
     const code = err.code.toUpperCase();
     // Specific protocol error codes first (some share HTTP 429 or 503)
     if (code === 'CAP_EXCEEDED') return t('errCapExceeded');
-    if (code === 'BUSY') return t('errBusy');
+    if (code === 'BUSY' || code === 'RUN_ACTIVE') return t('errBusy');
+    if (code === 'JOBS_ACTIVE') return t('errJobsActive');
+    if (code === 'INPUT_REQUIRED') return t('errInputRequired');
+    if (code === 'STALE_REVISION') return t('errStaleRevision');
     if (code === 'ENGINE_OFFLINE') return t('errEngineOffline');
     if (code === 'RATE_LIMITED') return t('errRateLimited');
     if (code === 'TOO_LARGE') return t('errTooLarge');

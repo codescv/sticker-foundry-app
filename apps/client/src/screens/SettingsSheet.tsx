@@ -132,11 +132,11 @@ export function SettingsSheet() {
           </div>
         </div>
 
-        {/* Agent Email Runtime Config */}
+        {/* Backend Agent Route Runtime Config */}
         <div className="card" style={{ padding: 14 }}>
           <div className="sec-row" style={{ marginBottom: 6 }}>
             <span className="sec-label">
-              <Icon name="mail" size={14} color="var(--persimmon)" />
+              <Icon name="link" size={14} color="var(--persimmon)" />
               {t('settingsAgentEmailTitle')}
             </span>
             <span className={emailRelayEnabled ? 'safe-pill' : 'warn-pill'}>
@@ -146,7 +146,7 @@ export function SettingsSheet() {
           <p style={{ fontSize: 11.5, color: 'var(--taupe)', marginBottom: 10 }}>{t('settingsAgentEmailHint')}</p>
           <div style={{ display: 'flex', gap: 8 }}>
             <input
-              type="email"
+              type="text"
               className="sf-input"
               placeholder={t('settingsAgentEmailPlaceholder')}
               value={emailInput}

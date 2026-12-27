@@ -892,7 +892,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
             }
             data-testid="finetune-email-btn"
           >
-            <Icon name="mail" size={15} color="var(--persimmon)" />
+            <Icon name="sparkle" size={15} color="var(--persimmon)" />
             <span>{t('s4EmailRedrawBtn')}</span>
           </button>
           <button

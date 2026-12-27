@@ -2,19 +2,23 @@ import { useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
 import { errorText } from '../i18n/errors';
+import { isValidEmail } from '../native/feedback';
 import { downloadAndExportZip, type ExportMode } from '../native/fileExport';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import type { AlbumArtItem } from '../net/types';
+import { useAuthStore } from '../store/authStore';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
 import { useT, useUiStore } from '../store/uiStore';
 
-const ART_ROLE_DEFAULTS: Array<{
+interface ArtRoleMeta {
   role: string;
   aliases?: string[];
   labelKey: 's6ArtBanner' | 's6ArtCover' | 's6ArtIcon' | 's6ArtTip' | 's6ArtThanks' | 's6ArtAvatar';
   dim: string;
-}> = [
+}
+
+const ART_ROLE_DEFAULTS: ArtRoleMeta[] = [
   { role: 'banner', labelKey: 's6ArtBanner', dim: '750x400' },
   { role: 'cover', labelKey: 's6ArtCover', dim: '240x240' },
   { role: 'icon', labelKey: 's6ArtIcon', dim: '50x50' },
@@ -26,6 +30,7 @@ const ART_ROLE_DEFAULTS: Array<{
 export function ExportZipScreen() {
   const t = useT();
   const showToast = useUiStore((s) => s.showToast);
+  const agentEmail = useAuthStore((s) => s.agentEmail);
 
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const albums = useStudioStore((s) => s.albums);
@@ -33,12 +38,17 @@ export function ExportZipScreen() {
   const albumValidation = useStudioStore((s) => s.albumValidation);
   const albumArt = useStudioStore((s) => s.albumArt);
   const exportsList = useStudioStore((s) => s.exports);
+  const threads = useStudioStore((s) => s.threads);
   const refreshAlbumData = useStudioStore((s) => s.refreshAlbumData);
   const refreshProjectData = useStudioStore((s) => s.refreshProjectData);
+  const refreshThreads = useStudioStore((s) => s.refreshThreads);
 
   const [exportingMode, setExportingMode] = useState<ExportMode | null>(null);
   const exportLockRef = useRef(false);
   const [renderingRole, setRenderingRole] = useState<string | null>(null);
+  const [previewArtMeta, setPreviewArtMeta] = useState<ArtRoleMeta | null>(null);
+  const [artFeedback, setArtFeedback] = useState('');
+  const [submittingArtFeedback, setSubmittingArtFeedback] = useState(false);
 
   const activeAlbum = albums.find((a) => a.id === activeAlbumId) ?? albums[0] ?? null;
   const latestExport =
@@ -96,6 +106,16 @@ export function ExportZipScreen() {
     return undefined;
   };
 
+  const artThreadsForAlbum = threads.filter(
+    (th) => th.scope === 'art' && (!activeAlbum || th.album_id === activeAlbum.id),
+  );
+
+  const openArtPreview = (meta: ArtRoleMeta) => {
+    void hapticTap();
+    setPreviewArtMeta(meta);
+    setArtFeedback('');
+  };
+
   const handleAutoSplit = async () => {
     if (!activeProjectId) return;
     try {
@@ -114,10 +134,41 @@ export function ExportZipScreen() {
       await getRuntime().api.renderAlbumArt(activeAlbum.id, role);
       showToast(t('s6ArtRerendered'), 'mint');
       await refreshAlbumData(activeAlbum.id);
+      setPreviewArtMeta(null);
     } catch (err) {
       showToast(errorText(err, t), 'danger');
     } finally {
       setRenderingRole(null);
+    }
+  };
+
+  const handleSubmitArtFeedback = async () => {
+    if (!activeProjectId || !activeAlbum || !previewArtMeta || submittingArtFeedback) return;
+    const trimmed = artFeedback.trim();
+    if (!trimmed) {
+      showToast(t('s6ArtFeedbackNeedNote'), 'amber');
+      return;
+    }
+    setSubmittingArtFeedback(true);
+    try {
+      await getRuntime().api.sendAgentEmail({
+        project_id: activeProjectId,
+        scope: 'art',
+        album_id: activeAlbum.id,
+        art_role: previewArtMeta.role,
+        note: trimmed,
+        ...(isValidEmail(agentEmail) ? { recipient: agentEmail.trim() } : {}),
+        include_current_asset: true,
+      });
+      void hapticSuccess();
+      showToast(t('s6ArtFeedbackSubmitted'), 'mint');
+      setArtFeedback('');
+      setPreviewArtMeta(null);
+      await refreshThreads(activeProjectId);
+    } catch (err) {
+      showToast(errorText(err, t), 'danger');
+    } finally {
+      setSubmittingArtFeedback(false);
     }
   };
 
@@ -163,6 +214,8 @@ export function ExportZipScreen() {
     if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   };
+
+  const previewArtItem = previewArtMeta ? resolveArt(previewArtMeta.role, previewArtMeta.aliases) : undefined;
 
   return (
     <div className="sf-scroll" data-testid="screen-export">
@@ -284,7 +337,7 @@ export function ExportZipScreen() {
         </div>
       </section>
 
-      {/* 6 WeChat Static Art Thumbnails */}
+      {/* 6 WeChat Static Art Thumbnails (Tap to Enlarge & Send Feedback) */}
       <section style={{ marginTop: 12 }}>
         <div className="sec-row">
           <span className="sec-label">{t('s6ArtTitle')}</span>
@@ -299,8 +352,7 @@ export function ExportZipScreen() {
                 key={meta.role}
                 type="button"
                 className="art-tile"
-                disabled={renderingRole === meta.role}
-                onClick={() => void handleRerenderArt(meta.role)}
+                onClick={() => openArtPreview(meta)}
                 data-testid={`art-tile-${meta.role}`}
               >
                 <div className="art-preview dot-mat">
@@ -329,8 +381,7 @@ export function ExportZipScreen() {
                 key={meta.role}
                 type="button"
                 className="art-tile"
-                disabled={renderingRole === meta.role}
-                onClick={() => void handleRerenderArt(meta.role)}
+                onClick={() => openArtPreview(meta)}
                 data-testid={`art-tile-${meta.role}`}
               >
                 <div className="art-preview dot-mat" style={{ height: 52 }}>
@@ -350,6 +401,18 @@ export function ExportZipScreen() {
             );
           })}
         </div>
+
+        {artThreadsForAlbum.length > 0 && (
+          <div className="card" style={{ marginTop: 8, padding: '8px 11px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--ink-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {artThreadsForAlbum[0].status === 'replied' ? t('s6ArtRepliedTag') : t('s6ArtPendingTag')}
+              {artThreadsForAlbum[0].summary ? ` · ${artThreadsForAlbum[0].summary}` : ''}
+            </span>
+            <span className={artThreadsForAlbum[0].status === 'replied' ? 'safe-pill' : 'warn-pill'}>
+              {artThreadsForAlbum[0].art_role || 'art'}
+            </span>
+          </div>
+        )}
       </section>
 
       {/* ZIP Package Summary Card */}
@@ -417,6 +480,109 @@ export function ExportZipScreen() {
           {t('s6ExportShareHint')}
         </div>
       </div>
+
+      {/* Enlarged Guide Art Preview & Agent Feedback Modal */}
+      {previewArtMeta && (
+        <div
+          className="modal-backdrop center"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t(previewArtMeta.labelKey)}
+          onClick={() => {
+            if (!submittingArtFeedback && !renderingRole) setPreviewArtMeta(null);
+          }}
+        >
+          <div
+            className="modal-sheet"
+            style={{ maxWidth: 420, width: '92%' }}
+            onClick={(e) => e.stopPropagation()}
+            data-testid="art-preview-modal"
+          >
+            <div className="sec-row" style={{ marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 16, fontWeight: 700 }}>{t(previewArtMeta.labelKey)}</span>
+                <span className="soft-pill num-font">
+                  {previewArtItem ? `${previewArtItem.width}x${previewArtItem.height}` : previewArtMeta.dim}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={t('close')}
+                disabled={submittingArtFeedback || Boolean(renderingRole)}
+                onClick={() => setPreviewArtMeta(null)}
+                data-testid="art-preview-close-btn"
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+
+            <div
+              className="dot-mat"
+              style={{
+                borderRadius: 16,
+                border: '1px solid #EAE1D3',
+                minHeight: 168,
+                maxHeight: 260,
+                padding: 12,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                overflow: 'hidden',
+              }}
+            >
+              {previewArtItem?.url ? (
+                <CachedStickerImg
+                  src={previewArtItem.url}
+                  alt={t(previewArtMeta.labelKey)}
+                  style={{ maxWidth: '100%', maxHeight: 236, objectFit: 'contain' }}
+                />
+              ) : (
+                <Icon name="image" size={36} color="var(--taupe-soft)" />
+              )}
+            </div>
+
+            <div style={{ marginTop: 12 }}>
+              <textarea
+                className="sf-textarea"
+                style={{ minHeight: 74, fontSize: 13 }}
+                maxLength={2000}
+                placeholder={t('s6ArtFeedbackPlaceholder')}
+                value={artFeedback}
+                onChange={(e) => setArtFeedback(e.target.value)}
+                data-testid="art-feedback-input"
+              />
+            </div>
+
+            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ width: '100%' }}
+                disabled={submittingArtFeedback || !activeAlbum}
+                onClick={() => void handleSubmitArtFeedback()}
+                data-testid="art-feedback-submit-btn"
+              >
+                <Icon name="send" size={15} />
+                <span>
+                  {submittingArtFeedback ? t('s6ArtFeedbackSubmitting') : t('s6ArtFeedbackSubmitBtn')}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ width: '100%', height: 38 }}
+                disabled={Boolean(renderingRole) || submittingArtFeedback || !activeAlbum}
+                onClick={() => void handleRerenderArt(previewArtMeta.role)}
+                data-testid="art-rerender-btn"
+              >
+                <Icon name="refresh" size={13} color="var(--taupe)" />
+                <span>{renderingRole === previewArtMeta.role ? t('loading') : t('s6ArtResetDefaultBtn')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

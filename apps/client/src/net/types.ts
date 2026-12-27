@@ -61,14 +61,77 @@ export interface CharacterRef {
   created_at?: number | string;
 }
 
+export interface MasterIdeationConcept {
+  id: string;
+  title: string;
+  description?: string;
+  why?: string;
+  enabled?: boolean;
+  source?: string;
+  edited?: boolean;
+}
+
+export interface MasterIdeationState {
+  art_style?: {
+    name?: string;
+    description?: string;
+    line?: string;
+    palette?: string;
+    palette_hex?: string[];
+    shading?: string;
+    proportions?: string;
+  };
+  concepts?: Array<MasterIdeationConcept | string>;
+  style_edited?: boolean;
+  source_run_id?: string | null;
+  generated_at?: number | null;
+}
+
+export interface MasterRunJob {
+  id: string;
+  kind: string;
+  state: string;
+  progress?: number;
+  error_message?: string | null;
+  studio?: {
+    op?: string;
+    label?: string;
+    index?: number | null;
+    variant?: string | null;
+  };
+}
+
+export interface MasterRunDto {
+  id: string;
+  kind?: 'ideate' | 'generate' | 'refine' | 'upload' | string;
+  batch_id?: string | null;
+  target_ref_id?: string | null;
+  state?: string;
+  progress?: number;
+  created_at?: number;
+  dismissed?: number;
+  jobs?: MasterRunJob[];
+}
+
 export interface MasterStudioState {
   project_id?: string;
+  brief_rev?: number;
+  ideation_rev?: number;
+  project_rev?: number;
   brief?: {
     prompt?: string;
     style?: string;
     palette?: string;
     key_color?: string;
+    persona?: string;
+    traits?: string;
+    usage?: string;
+    anchors?: string;
+    avoid?: string;
+    extra?: string;
+    concept_count?: number;
   };
+  ideation?: MasterIdeationState;
   style?: string;
   prompt?: string;
   palette?: Array<{ name?: string; hex: string }>;
@@ -76,11 +139,7 @@ export interface MasterStudioState {
   locked_ref_id?: string | null;
   refs: CharacterRef[];
   candidates?: CharacterRef[];
-  runs?: Array<{
-    id: string;
-    state: string;
-    progress?: number;
-  }>;
+  runs?: MasterRunDto[];
 }
 
 export interface QaIssue {
@@ -215,13 +274,15 @@ export interface AtlasResponse {
 export interface AgentEmailThread {
   id: string;
   project_id: string;
-  scope: 'slot' | 'master';
+  scope: 'slot' | 'master' | 'art';
   slot_id?: string | null;
   slot_ord?: number;
   slot_caption?: string;
   base_candidate_id?: string | null;
   base_seq?: number;
   target_ref_id?: string | null;
+  album_id?: string | null;
+  art_role?: string | null;
   subject: string;
   summary?: string;
   sent_at: number | string;
@@ -229,6 +290,7 @@ export interface AgentEmailThread {
   new_candidate_id?: string | null;
   new_seq?: number | null;
   new_label?: string | null;
+  new_ref_id?: string | null;
   preview_url?: string | null;
 }
 

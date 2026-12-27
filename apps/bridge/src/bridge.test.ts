@@ -940,4 +940,135 @@ describe('@sticker-foundry/bridge security & passive invariants', () => {
     expect(attempts).toBeGreaterThanOrEqual(2);
     expect(daemon.isConnected).toBe(true);
   });
+
+  it('MediaHydrator serves cache hits with zero readAssetFile calls and skips non-list fields on slots_list', async () => {
+    const mock = createMockStudioAdapter();
+    let readCalls = 0;
+    const countedStudio = {
+      ...mock,
+      async readAssetFile(pid: string, sha: string, kind?: string) {
+        readCalls += 1;
+        return mock.readAssetFile(pid, sha, kind);
+      },
+    };
+    const signer = {
+      async signPut(req: { sha256?: string }) {
+        return {
+          object: `media/cas/${req.sha256}.png`,
+          already_exists: true,
+          get_url: `https://signed.example.test/${req.sha256}.png`,
+          get_expires_at: Math.floor(Date.now() / 1000) + 900,
+        };
+      },
+      async signGet(object: string) {
+        return { object, url: `https://signed.example.test/${object}`, expires_at: Math.floor(Date.now() / 1000) + 900 };
+      },
+    };
+    const hydrator = new MediaHydrator(countedStudio, signer);
+    const fx = getMockFixtures();
+    const pid = mock.defaultProjectId;
+    const urlA = `/api/media/${pid}/${fx.stickerPass.sha256}?k=gif240`;
+    const urlB = `/api/media/${pid}/${fx.nocap480.sha256}?k=nocap`;
+    const urlC = `/api/media/${pid}/${fx.atlas480.sha256}?k=atlas480`;
+
+    const payload = {
+      slots: [
+        {
+          id: 'slot_01',
+          champion: {
+            gif240_url: urlA,
+            thumb240_url: urlA,
+            gif480_url: urlB,
+            nocap_url: urlB,
+            kf_start_url: urlB,
+            kf_end_url: urlB,
+            atlas480_url: urlC,
+            media: {
+              gif240: { url: urlA },
+              frame0_nocap: { url: urlB },
+            },
+          },
+        },
+      ],
+    };
+
+    const first = (await hydrator.hydratePayload(payload, 'slots_list')) as typeof payload;
+    expect(first.slots[0].champion.gif240_url).toContain('https://signed.example.test/');
+    expect(first.slots[0].champion.gif480_url).toBe(urlB);
+    expect(first.slots[0].champion.nocap_url).toBe(urlB);
+    expect(first.slots[0].champion.kf_start_url).toBe(urlB);
+    expect(first.slots[0].champion.atlas480_url).toBe(urlC);
+    expect(first.slots[0].champion.media.frame0_nocap.url).toBe(urlB);
+    expect(readCalls).toBe(1);
+
+    // Second call hits content-addressed cache with ZERO readAssetFile calls!
+    const second = (await hydrator.hydratePayload(payload, 'slots_list')) as typeof payload;
+    expect(second.slots[0].champion.gif240_url).toBe(first.slots[0].champion.gif240_url);
+    expect(readCalls).toBe(1);
+  });
+
+  it('EmailSender supports scope=master without target_ref_id and scope=art with album_id/art_role plus reply reconciliation', async () => {
+    const mock = createMockStudioAdapter();
+    const stateDir = mkTmp('sf-agent-scopes-');
+    const logPath = path.join(stateDir, 'sent.log');
+    const wrapperPath = path.join(stateDir, 'fake-mail.sh');
+    fs.writeFileSync(
+      wrapperPath,
+      `#!/usr/bin/env bash
+set -euo pipefail
+for arg in "$@"; do
+  echo "$arg" >> "${logPath}"
+  if [[ "$arg" == --body-file=* ]]; then
+    cat "\${arg#--body-file=}" >> "${logPath}"
+  fi
+done
+echo "---END---" >> "${logPath}"
+`,
+      { mode: 0o700 },
+    );
+
+    const threads = new ThreadStore(stateDir);
+    const sender = new EmailSender({
+      studio: mock,
+      threads,
+      agentEmail: 'agent@example.com',
+      emailCmd: wrapperPath,
+    });
+
+    // 1. Fresh master candidate generation request without target_ref_id
+    const masterRes = await sender.send('dev_test_01', {
+      project_id: mock.defaultProjectId,
+      scope: 'master',
+      style: 'Warm cel paper craft',
+      note: 'Generate 2 lively standing poses matching the uploaded reference photo',
+    });
+    expect(masterRes.status).toBe(200);
+    expect((masterRes.body as any).data.attachment_name).toMatch(/^master_/);
+
+    // 2. Storefront guide art revision request (scope = 'art')
+    const artRes = await sender.send('dev_test_01', {
+      project_id: mock.defaultProjectId,
+      scope: 'art',
+      album_id: 'alb_01',
+      art_role: 'banner',
+      note: 'Make the character larger and move title text to the right',
+    });
+    expect(artRes.status).toBe(200);
+    expect((artRes.body as any).data.attachment_name).toBe('art_alb_01_banner.png');
+
+    const logText = fs.readFileSync(logPath, 'utf8');
+    expect(logText).toContain('Character Master Generation Brief');
+    expect(logText).toContain('Warm cel paper craft');
+    expect(logText).toContain('Storefront Guide Art Revision Brief');
+    expect(logText).toContain('Art Role: banner');
+
+    // Simulate agent replies for both master (no target_ref_id) and art
+    mock.simulateAgentReply({ scope: 'master', label: 'Agent Generated Master' });
+    mock.simulateAgentReply({ scope: 'art', albumId: 'alb_01', artRole: 'banner' });
+
+    const { reconcilePendingThreads } = await import('./bridgeRoutes');
+    const replied = await reconcilePendingThreads(mock, threads);
+    expect(replied.some((t) => t.scope === 'master' && Boolean(t.new_ref_id))).toBe(true);
+    expect(replied.some((t) => t.scope === 'art' && t.art_role === 'banner')).toBe(true);
+  });
 });

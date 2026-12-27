@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BridgeMode } from '@sticker-foundry/protocol';
 
-export const BRIDGE_VERSION = '0.1.0';
+export const BRIDGE_VERSION = '0.1.2';
 
 export class BridgeConfigError extends Error {
   constructor(message: string) {

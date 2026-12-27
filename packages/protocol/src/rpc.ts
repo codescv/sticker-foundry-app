@@ -171,13 +171,30 @@ export type FromMediaReq = z.infer<typeof FromMediaReqSchema>;
 const ALL_CHIPS = new Set<string>([...DEFECT_CHIPS, ...REFINE_CHIPS]);
 const ALL_INTENTS = new Set<string>([...INTENT_TAGS]);
 
+export const ART_ROLES = [
+  'banner',
+  'banner_jpg',
+  'cover',
+  'icon',
+  'reward_guide',
+  'reward_thanks',
+  'avatar',
+  'tip',
+  'thanks',
+] as const;
+export const ArtRoleSchema = z.enum(ART_ROLES);
+export type ArtRole = z.infer<typeof ArtRoleSchema>;
+
 export const AgentEmailReqSchema = z
   .object({
     project_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    scope: z.enum(['slot', 'master']),
+    scope: z.enum(['slot', 'master', 'art']),
     slot_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
     candidate_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
     target_ref_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+    album_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+    art_role: ArtRoleSchema.optional(),
+    style: z.string().max(200).optional(),
     chips: z.array(z.string().refine((c) => ALL_CHIPS.has(c), 'unknown chip')).max(16).optional(),
     intent_tags: z.array(z.string().refine((t) => ALL_INTENTS.has(t), 'unknown intent tag')).max(12).optional(),
     note: z.string().max(LIMITS.EMAIL_NOTE_MAX_CHARS).default(''),
@@ -190,10 +207,19 @@ export const AgentEmailReqSchema = z
     if (v.scope === 'slot' && !v.slot_id) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['slot_id'], message: 'slot_id is required when scope is slot' });
     }
-    if (v.scope === 'master' && !v.target_ref_id) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['target_ref_id'], message: 'target_ref_id is required when scope is master' });
+    if (v.scope === 'art') {
+      if (!v.album_id) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['album_id'], message: 'album_id is required when scope is art' });
+      }
+      if (!v.art_role) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['art_role'], message: 'art_role is required when scope is art' });
+      }
     }
-    const hasFeedback = v.note.trim().length > 0 || (v.chips && v.chips.length > 0) || (v.intent_tags && v.intent_tags.length > 0);
+    const hasFeedback =
+      v.note.trim().length > 0 ||
+      (v.chips && v.chips.length > 0) ||
+      (v.intent_tags && v.intent_tags.length > 0) ||
+      (v.scope === 'master' && Boolean(v.style?.trim()));
     if (!hasFeedback) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['note'], message: 'note, chips, or intent_tags must be non-empty' });
     }
@@ -214,11 +240,13 @@ export type AgentEmailRes = z.infer<typeof AgentEmailResSchema>;
 export const AgentThreadDtoSchema = z.object({
   id: z.string(),
   project_id: z.string(),
-  scope: z.enum(['slot', 'master']),
+  scope: z.enum(['slot', 'master', 'art']),
   slot_id: z.string().nullable(),
   base_candidate_id: z.string().nullable(),
   base_seq: z.number().int().nonnegative(),
   target_ref_id: z.string().nullable(),
+  album_id: z.string().nullable().optional(),
+  art_role: z.string().nullable().optional(),
   subject: z.string(),
   summary: z.string(),
   sent_at: z.number().int().positive(),
