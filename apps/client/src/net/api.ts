@@ -170,6 +170,14 @@ export class StudioApiClient {
     return Array.isArray(data) ? data : (data?.projects ?? []);
   }
 
+  async getProject(pid: string): Promise<ProjectSummary> {
+    const { data } = await this.call<ProjectSummary | { project: ProjectSummary }>({
+      method: 'GET',
+      path: `/api/projects/${encodeURIComponent(pid)}`,
+    });
+    return 'project' in data && data.project ? data.project : (data as ProjectSummary);
+  }
+
   async createProject(payload: { name: string; theme?: string; style?: string }): Promise<ProjectSummary> {
     const { data } = await this.call<ProjectSummary | { project: ProjectSummary }>({
       method: 'POST',

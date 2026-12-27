@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icons';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
+import { deriveCharacterProfile } from '../net/characterProfile';
 import { getSlotCaption, getSlotName, hasDistinctCaption, isTextlessSlot } from '../net/slotLabels';
 import { dedupSlotProposals, type IdeatedSlotProposal } from '../net/slotProposals';
 import type { StickerSlot } from '../net/types';
@@ -28,6 +29,7 @@ export function IdeaGeneratorScreen() {
 
   const projects = useStudioStore((s) => s.projects);
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
+  const masterStudio = useStudioStore((s) => s.masterStudio);
   const slots = useStudioStore((s) => s.slots);
   const refreshProjectData = useStudioStore((s) => s.refreshProjectData);
   const refreshSlotsOnly = useStudioStore((s) => s.refreshSlotsOnly);
@@ -36,6 +38,15 @@ export function IdeaGeneratorScreen() {
   const removeSlotLocal = useStudioStore((s) => s.removeSlotLocal);
   const reorderSlotsLocal = useStudioStore((s) => s.reorderSlotsLocal);
   const activeProject = projects.find((p) => p.id === activeProjectId);
+  const lockedMaster = useMemo(() => {
+    const candidates = masterStudio?.candidates ?? masterStudio?.refs ?? [];
+    const lockedId = masterStudio?.locked_master_id ?? masterStudio?.locked_ref_id;
+    return candidates.find((c) => c.id === lockedId || Boolean(c.locked) || c.is_master) ?? null;
+  }, [masterStudio]);
+  const characterProfile = useMemo(
+    () => deriveCharacterProfile(activeProject, masterStudio, lockedMaster),
+    [activeProject, masterStudio, lockedMaster],
+  );
 
   const [theme, setTheme] = useState(activeProject?.theme || '');
   const [countInput, setCountInput] = useState('8');
@@ -333,6 +344,56 @@ export function IdeaGeneratorScreen() {
             <span>{addingSlot ? t('s2AddingSlot') : t('s2AddSlot')}</span>
           </button>
         </header>
+
+        {/* Active Character Profile Summary Strip */}
+        <button
+          type="button"
+          className="card"
+          style={{
+            width: '100%',
+            padding: '10px 12px',
+            marginBottom: 10,
+            borderRadius: 16,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            textAlign: 'left',
+          }}
+          onClick={() => {
+            void hapticTap();
+            setTab('character');
+          }}
+          data-testid="ideas-character-profile-bar"
+        >
+          <span
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 10,
+              background: 'var(--persimmon-soft)',
+              border: '1px solid var(--persimmon-ring)',
+              color: 'var(--persimmon)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Icon name="character" size={15} />
+          </span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {t('s2ProfileBarPrefix')}：{characterProfile.characterName || activeProject?.name || t('noProject')}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--taupe)', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {characterProfile.summaryLine || t('s2ProfileUnsetHint')}
+            </div>
+          </div>
+          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--persimmon)', display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+            <span>{t('s2ProfileEditLink')}</span>
+            <Icon name="chevron-right" size={13} />
+          </span>
+        </button>
 
         {/* Prompt / Theme Card with Custom Ideate Count Input */}
         <section className="card" style={{ padding: '12px 13px', borderRadius: 22 }}>

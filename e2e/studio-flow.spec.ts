@@ -55,14 +55,33 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
   await expect(page.getByTestId('screen-character')).not.toContainText('邮件');
   await expect(page.getByTestId('screen-character')).not.toContainText('Email');
 
-  // Verify section order: Reference photos -> Requirement input (+ 3 buttons) -> Master hero
+  // Verify section order: Reference photos -> Requirement input (+ 3 buttons) -> Master hero -> Character Profile
   const orderOk = await page.evaluate(() => {
     const refs = document.querySelector('[data-testid="master-refs-section"]')?.getBoundingClientRect().top ?? 0;
     const req = document.querySelector('[data-testid="master-requirement-card"]')?.getBoundingClientRect().top ?? 0;
     const hero = document.querySelector('[data-testid="master-hero-card"]')?.getBoundingClientRect().top ?? 0;
-    return refs < req && req < hero;
+    const profile = document.querySelector('[data-testid="character-profile-card"]')?.getBoundingClientRect().top ?? 0;
+    return refs < req && req < hero && hero < profile;
   });
   expect(orderOk).toBe(true);
+
+  // Saved Character Profile display + Edit/Fine-Tune modal persistence
+  await expect(page.getByTestId('character-profile-card')).toBeVisible();
+  await expect(page.getByTestId('character-profile-name')).toContainText('Mochi');
+  await page.getByTestId('edit-character-profile-btn').click();
+  await expect(page.getByTestId('character-profile-modal')).toBeVisible();
+  await page.getByTestId('character-name-input').fill('Warm Plush Sheep');
+  await page.getByTestId('character-appearance-input').fill('Warm-white 3D fluffy plush sheep with translucent pink ears');
+  await page.getByTestId('character-style-input').fill('Soft 3D plush studio lighting, borderless with zero black ink outlines');
+  await page.getByTestId('character-traits-input').fill('Cozy and expressive');
+  await page.getByTestId('character-avoid-input').fill('No dark 2D outlines or extra birds');
+  await page.getByTestId('character-rim-soft-btn').click();
+  await page.getByTestId('character-profile-save-btn').click();
+  await expect(page.getByTestId('character-profile-modal')).toBeHidden();
+  await expect(page.getByTestId('character-profile-name')).toContainText('Warm Plush Sheep');
+  await expect(page.getByTestId('character-profile-appearance')).toContainText('3D fluffy plush sheep');
+  await expect(page.getByTestId('character-profile-style')).toContainText('zero black ink outlines');
+  await expect(page.getByTestId('character-profile-avoid')).toContainText('No dark 2D outlines');
 
   // Reference photo long-press -> Action sheet (Edit & Delete) -> Interactive Crop Editor -> Save
   const initialRefThumb = page.locator('[data-testid^="ref-thumb-"]').first();
@@ -181,6 +200,7 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
   // 3. Screen 02 Idea & Slot Generator (Spacious Modal Editor + Custom Count Deduped AI Ideation)
   await page.getByTestId('tab-ideas').click();
   await expect(page.getByTestId('screen-ideas')).toBeVisible();
+  await expect(page.getByTestId('ideas-character-profile-bar')).toContainText('Warm Plush Sheep');
 
   const slotsBeforeAdd = await page.locator('[data-testid^="idea-slot-"]').count();
   await page.getByTestId('add-slot-btn').click();

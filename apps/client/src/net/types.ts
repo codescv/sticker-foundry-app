@@ -29,11 +29,19 @@ export interface ProjectSummary {
   name: string;
   slug?: string;
   character_name?: string;
+  character_bible?: string;
+  prompt_rules?: string;
+  rev?: number;
   theme?: string;
   style?: string;
   palette?: Array<{ name?: string; hex: string }>;
   settings?: {
     autopilot?: 'manual' | 'gate_keyframes' | 'full';
+    ink_rim?: {
+      color?: string;
+      mix?: number;
+      protect_vivid?: boolean;
+    };
     [key: string]: unknown;
   };
   slot_count?: number;

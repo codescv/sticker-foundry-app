@@ -253,11 +253,18 @@ interface MockProject {
   slug: string;
   name: string;
   character_name: string;
+  character_bible: string;
+  prompt_rules: string;
   status: 'active' | 'archived';
   rev: number;
   settings: {
     autopilot: 'manual' | 'gate_keyframes' | 'full';
     key_default: string;
+    ink_rim?: {
+      color?: string;
+      mix?: number;
+      protect_vivid?: boolean;
+    };
   };
   masterBrief: {
     prompt: string;
@@ -425,14 +432,24 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     slug: 'mochi-cat',
     name: 'Mochi Cat',
     character_name: 'Mochi',
+    character_bible: 'Chubby cream mochi cat with soft round cheeks and tiny stubby paws',
+    prompt_rules: 'Warm flat colors with crisp espresso outlines',
     status: 'active',
     rev: 1,
-    settings: { autopilot: 'gate_keyframes', key_default: 'green' },
+    settings: {
+      autopilot: 'gate_keyframes',
+      key_default: 'green',
+      ink_rim: { color: '#381D15', mix: 0.75, protect_vivid: true },
+    },
     masterBrief: {
       prompt: 'Chubby cream mochi cat with rosy cheeks and thick espresso ink outlines',
       style: 'flat_outline',
       palette: 'warm_washi_persimmon',
       key_color: 'green',
+      persona: 'Chubby cream mochi cat with soft round cheeks and tiny stubby paws',
+      traits: 'Cheerful, cozy, expressive daily reactions',
+      anchors: 'Soft cream round ears and rosy cheeks',
+      avoid: 'No clutter or extra characters',
       extra: '',
       concept_count: 3,
     },
@@ -1008,9 +1025,15 @@ export function createMockStudioAdapter(): MockStudioAdapter {
         slug,
         name,
         character_name: String(b.character_name || name),
+        character_bible: String(b.character_bible || ''),
+        prompt_rules: String(b.prompt_rules || ''),
         status: 'active',
         rev: 1,
-        settings: { autopilot: 'gate_keyframes', key_default: 'green' },
+        settings: {
+          autopilot: 'gate_keyframes',
+          key_default: 'green',
+          ink_rim: { color: '#381D15', mix: 0.75, protect_vivid: true },
+        },
         masterBrief: { prompt: '', style: 'flat_outline', palette: '', key_color: 'green', extra: '', concept_count: 3 },
         masterIdeation: defaultIdeation(),
         brief_rev: 1,
@@ -1030,8 +1053,10 @@ export function createMockStudioAdapter(): MockStudioAdapter {
       if (!p) return err(404, 'NOT_FOUND', `Project not found: ${m[1]}`);
       if (method === 'GET') return ok(p);
       if (method === 'PATCH') {
-        if (b.name) p.name = String(b.name);
-        if (b.character_name) p.character_name = String(b.character_name);
+        if (b.name !== undefined) p.name = String(b.name);
+        if (b.character_name !== undefined) p.character_name = String(b.character_name);
+        if (b.character_bible !== undefined) p.character_bible = String(b.character_bible);
+        if (b.prompt_rules !== undefined) p.prompt_rules = String(b.prompt_rules);
         if (b.settings && typeof b.settings === 'object') {
           p.settings = { ...p.settings, ...b.settings };
         }

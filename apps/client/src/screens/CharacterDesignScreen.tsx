@@ -7,6 +7,12 @@ import { errorText } from '../i18n/errors';
 import { pickImages } from '../native/camera';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import { ApiError } from '../net/api';
+import {
+  buildMasterStudioPayloadFromProfile,
+  buildProjectPatchFromProfile,
+  deriveCharacterProfile,
+  type CharacterProfileDraft,
+} from '../net/characterProfile';
 import { replaceReferencePhotoInProject, uploadReferencePhotoToProject } from '../net/mediaUpload';
 import type { CharacterRef, MasterIdeationConcept, MasterRunDto } from '../net/types';
 import { useAuthStore } from '../store/authStore';
@@ -98,6 +104,7 @@ export function CharacterDesignScreen() {
   const dismissedNotices = useStudioStore((s) => s.dismissedNotices);
   const refreshMasterOnly = useStudioStore((s) => s.refreshMasterOnly);
   const refreshThreads = useStudioStore((s) => s.refreshThreads);
+  const patchProjectLocal = useStudioStore((s) => s.patchProjectLocal);
   const removeMasterRefLocal = useStudioStore((s) => s.removeMasterRefLocal);
   const dismissNotice = useStudioStore((s) => s.dismissNotice);
 
@@ -136,6 +143,16 @@ export function CharacterDesignScreen() {
   const [deletingRefId, setDeletingRefId] = useState<string | null>(null);
   const [confirmDeleteCandidate, setConfirmDeleteCandidate] = useState<CharacterRef | null>(null);
   const [deletingCandidateId, setDeletingCandidateId] = useState<string | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileDraft, setProfileDraft] = useState<CharacterProfileDraft>({
+    characterName: '',
+    appearance: '',
+    styleRules: '',
+    traits: '',
+    avoid: '',
+    edgeRim: 'dark_ink',
+  });
   const submitLockRef = useRef(false);
   const refEditLockRef = useRef(false);
   const requirementRef = useRef<HTMLTextAreaElement | null>(null);
@@ -170,6 +187,7 @@ export function CharacterDesignScreen() {
     setEditingRefTarget(null);
     setConfirmDeleteRef(null);
     setConfirmDeleteCandidate(null);
+    setProfileModalOpen(false);
   }, [activeProjectId]);
 
   useEffect(() => {
@@ -194,6 +212,64 @@ export function CharacterDesignScreen() {
         Boolean(heroCandidate.locked) ||
         heroCandidate.is_master),
   );
+
+  const characterProfile = useMemo(
+    () => deriveCharacterProfile(activeProject, masterStudio, lockedMaster),
+    [activeProject, masterStudio, lockedMaster],
+  );
+
+  const handleOpenProfileModal = () => {
+    void hapticTap();
+    setProfileDraft({
+      characterName: characterProfile.characterName,
+      appearance: characterProfile.appearance,
+      styleRules: characterProfile.styleRules,
+      traits: characterProfile.traits,
+      avoid: characterProfile.avoid,
+      edgeRim: characterProfile.edgeRim,
+    });
+    setProfileModalOpen(true);
+  };
+
+  const handleSaveCharacterProfile = async () => {
+    if (!activeProjectId || savingProfile) return;
+    setSavingProfile(true);
+    try {
+      const api = getRuntime().api;
+      const projectPatch = buildProjectPatchFromProfile(profileDraft, activeProject?.settings);
+      const updatedProject = await api.patchProject(activeProjectId, projectPatch);
+      patchProjectLocal(activeProjectId, {
+        ...updatedProject,
+        character_name: updatedProject?.character_name ?? projectPatch.character_name,
+        character_bible: updatedProject?.character_bible ?? projectPatch.character_bible,
+        prompt_rules: updatedProject?.prompt_rules ?? projectPatch.prompt_rules,
+        settings: updatedProject?.settings ?? projectPatch.settings,
+      });
+
+      const currentStudio = masterStudio ?? (await api.getMasterStudio(activeProjectId).catch(() => null));
+      const studioPayload = buildMasterStudioPayloadFromProfile(profileDraft, currentStudio);
+      try {
+        await api.updateMasterStudio(activeProjectId, studioPayload);
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'STALE_REVISION') {
+          const freshStudio = await api.getMasterStudio(activeProjectId).catch(() => null);
+          const retryPayload = buildMasterStudioPayloadFromProfile(profileDraft, freshStudio);
+          await api.updateMasterStudio(activeProjectId, retryPayload);
+        } else {
+          throw err;
+        }
+      }
+
+      await refreshMasterOnly(activeProjectId);
+      setProfileModalOpen(false);
+      void hapticSuccess();
+      showToast(t('s1ProfileSavedToast'), 'mint');
+    } catch (err) {
+      showToast(errorText(err, t), 'danger');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   // Only show extracted palette when real project/master palette data exists.
   const realPalette = useMemo(() => {
@@ -989,6 +1065,108 @@ export function CharacterDesignScreen() {
         )}
       </section>
 
+      {/* 4. Saved Character Profile Card (Display + Edit/Fine-Tune) */}
+      <section
+        className="card"
+        style={{ marginTop: 12, padding: '12px 13px' }}
+        data-testid="character-profile-card"
+      >
+        <div className="sec-row" style={{ marginBottom: 8 }}>
+          <span className="sec-label">
+            <Icon name="character" size={13} color="var(--persimmon)" />
+            <span>{t('s1ProfileTitle')}</span>
+          </span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span
+              className={characterProfile.edgeRim === 'soft_auto' ? 'safe-pill' : 'soft-pill'}
+              style={{ fontSize: 10.5 }}
+              data-testid="character-profile-rim-pill"
+            >
+              {characterProfile.edgeRim === 'soft_auto' ? t('s1ProfileRimSoft') : t('s1ProfileRimDark')}
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ height: 30, padding: '0 10px', fontSize: 11.5 }}
+              disabled={!activeProjectId}
+              onClick={handleOpenProfileModal}
+              data-testid="edit-character-profile-btn"
+            >
+              <Icon name="edit" size={12} color="var(--persimmon)" />
+              <span>{t('s1ProfileEditBtn')}</span>
+            </button>
+          </div>
+        </div>
+
+        {characterProfile.hasSavedProfile ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12.5 }}>
+            {characterProfile.characterName && (
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--taupe)', flexShrink: 0 }}>
+                  {t('s1ProfileNameLabel')}
+                </span>
+                <span style={{ fontWeight: 700, color: 'var(--ink)' }} data-testid="character-profile-name">
+                  {characterProfile.characterName}
+                </span>
+              </div>
+            )}
+            {characterProfile.appearance && (
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--taupe)', marginBottom: 2 }}>
+                  {t('s1ProfileAppearanceLabel')}
+                </div>
+                <div
+                  style={{ color: 'var(--ink-2)', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}
+                  data-testid="character-profile-appearance"
+                >
+                  {characterProfile.appearance}
+                </div>
+              </div>
+            )}
+            {characterProfile.styleRules && (
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--taupe)', marginBottom: 2 }}>
+                  {t('s1ProfileStyleLabel')}
+                </div>
+                <div
+                  style={{ color: 'var(--ink-2)', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}
+                  data-testid="character-profile-style"
+                >
+                  {characterProfile.styleRules}
+                </div>
+              </div>
+            )}
+            {characterProfile.traits && (
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--taupe)', marginBottom: 2 }}>
+                  {t('s1ProfileTraitsLabel')}
+                </div>
+                <div style={{ color: 'var(--ink-2)', lineHeight: 1.45 }} data-testid="character-profile-traits">
+                  {characterProfile.traits}
+                </div>
+              </div>
+            )}
+            {characterProfile.avoid && (
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--taupe)', marginBottom: 2 }}>
+                  {t('s1ProfileAvoidLabel')}
+                </div>
+                <div style={{ color: 'var(--amber-deep)', lineHeight: 1.45 }} data-testid="character-profile-avoid">
+                  {characterProfile.avoid}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <p
+            style={{ fontSize: 12, color: 'var(--taupe)', lineHeight: 1.55 }}
+            data-testid="character-profile-empty"
+          >
+            {t('s1ProfileEmptyHint')}
+          </p>
+        )}
+      </section>
+
       {altCandidates.length > 0 && (
         <section style={{ marginTop: 12 }}>
           <div className="sec-label" style={{ marginBottom: 6 }}>
@@ -1070,6 +1248,181 @@ export function CharacterDesignScreen() {
             ))}
           </div>
         </section>
+      )}
+
+      {/* Character Profile Edit / Fine-Tune Modal */}
+      {profileModalOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('s1ProfileModalTitle')}
+          onClick={() => {
+            if (!savingProfile) setProfileModalOpen(false);
+          }}
+        >
+          <div
+            className="modal-sheet"
+            style={{ maxHeight: '86vh', overflowY: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+            data-testid="character-profile-modal"
+          >
+            <div className="sec-row" style={{ marginBottom: 6 }}>
+              <span style={{ fontSize: 16, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                <Icon name="character" size={16} color="var(--persimmon)" />
+                <span>{t('s1ProfileModalTitle')}</span>
+              </span>
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={t('close')}
+                disabled={savingProfile}
+                onClick={() => setProfileModalOpen(false)}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+            <p style={{ fontSize: 12, color: 'var(--taupe)', marginBottom: 12, lineHeight: 1.45 }}>
+              {t('s1ProfileModalHint')}
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 5 }}>
+                  {t('s1ProfileNameLabel')}
+                </div>
+                <input
+                  type="text"
+                  className="sf-input"
+                  maxLength={60}
+                  placeholder={t('s1ProfileNamePlaceholder')}
+                  value={profileDraft.characterName}
+                  onChange={(e) => setProfileDraft((d) => ({ ...d, characterName: e.target.value }))}
+                  data-testid="character-name-input"
+                />
+              </div>
+
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 5 }}>
+                  {t('s1ProfileAppearanceLabel')}
+                </div>
+                <textarea
+                  className="sf-textarea"
+                  style={{ minHeight: 78, fontSize: 13 }}
+                  maxLength={600}
+                  placeholder={t('s1ProfileAppearancePlaceholder')}
+                  value={profileDraft.appearance}
+                  onChange={(e) => setProfileDraft((d) => ({ ...d, appearance: e.target.value }))}
+                  data-testid="character-appearance-input"
+                />
+              </div>
+
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 5 }}>
+                  {t('s1ProfileStyleLabel')}
+                </div>
+                <textarea
+                  className="sf-textarea"
+                  style={{ minHeight: 70, fontSize: 13 }}
+                  maxLength={600}
+                  placeholder={t('s1ProfileStylePlaceholder')}
+                  value={profileDraft.styleRules}
+                  onChange={(e) => setProfileDraft((d) => ({ ...d, styleRules: e.target.value }))}
+                  data-testid="character-style-input"
+                />
+              </div>
+
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 5 }}>
+                  {t('s1ProfileTraitsLabel')}
+                </div>
+                <input
+                  type="text"
+                  className="sf-input"
+                  maxLength={400}
+                  placeholder={t('s1ProfileTraitsPlaceholder')}
+                  value={profileDraft.traits}
+                  onChange={(e) => setProfileDraft((d) => ({ ...d, traits: e.target.value }))}
+                  data-testid="character-traits-input"
+                />
+              </div>
+
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 5 }}>
+                  {t('s1ProfileAvoidLabel')}
+                </div>
+                <input
+                  type="text"
+                  className="sf-input"
+                  maxLength={400}
+                  placeholder={t('s1ProfileAvoidPlaceholder')}
+                  value={profileDraft.avoid}
+                  onChange={(e) => setProfileDraft((d) => ({ ...d, avoid: e.target.value }))}
+                  data-testid="character-avoid-input"
+                />
+              </div>
+
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 5 }}>
+                  {t('s1ProfileEdgeRimLabel')}
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${profileDraft.edgeRim === 'soft_auto' ? 'btn-mint' : 'btn-secondary'}`}
+                    style={{ flex: 1, height: 36, fontSize: 12 }}
+                    onClick={() => {
+                      void hapticTap();
+                      setProfileDraft((d) => ({ ...d, edgeRim: 'soft_auto' }));
+                    }}
+                    data-testid="character-rim-soft-btn"
+                  >
+                    {t('s1ProfileRimSoft')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${profileDraft.edgeRim === 'dark_ink' ? 'btn-ink' : 'btn-secondary'}`}
+                    style={{ flex: 1, height: 36, fontSize: 12 }}
+                    onClick={() => {
+                      void hapticTap();
+                      setProfileDraft((d) => ({ ...d, edgeRim: 'dark_ink' }));
+                    }}
+                    data-testid="character-rim-dark-btn"
+                  >
+                    {t('s1ProfileRimDark')}
+                  </button>
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--taupe)', marginTop: 5, lineHeight: 1.4 }}>
+                  {t('s1ProfileEdgeRimHint')}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ flex: 1 }}
+                disabled={savingProfile}
+                onClick={() => setProfileModalOpen(false)}
+                data-testid="character-profile-cancel-btn"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1.3 }}
+                disabled={savingProfile}
+                onClick={() => void handleSaveCharacterProfile()}
+                data-testid="character-profile-save-btn"
+              >
+                <Icon name={savingProfile ? 'spinner' : 'check'} size={15} />
+                <span>{savingProfile ? t('s1ProfileSaving') : t('save')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* AI Auto-Think 3-Option Picker Modal */}

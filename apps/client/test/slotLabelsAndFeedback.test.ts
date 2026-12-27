@@ -37,6 +37,11 @@ import {
   resolveGifPreviewUrl,
   resolveSlotProgressPct,
 } from '../src/net/batchProgress';
+import {
+  buildMasterStudioPayloadFromProfile,
+  buildProjectPatchFromProfile,
+  deriveCharacterProfile,
+} from '../src/net/characterProfile';
 import { normalizeRecipe } from '../src/net/patchOps';
 import {
   getSlotCaption,
@@ -151,7 +156,7 @@ describe('Android APK updater helpers', () => {
     expect(res.apkSizeBytes).toBe(9876543);
     expect(res.apkUrl).toContain('github.com');
     expect(res.sha256SumsUrl).toContain('SHA256SUMS.txt');
-    expect(APP_VERSION).toBe('0.1.12');
+    expect(APP_VERSION).toBe('0.1.13');
   });
 });
 
@@ -439,5 +444,78 @@ describe('Settings App Feedback email helpers & Web diagnostic ring buffer', () 
 
     const exported = exportRecentWebLogs();
     expect(exported).toContain('[API_ERR] POST /api/bridge/agent-email -> 503 EMAIL_BRIDGE_UNAVAILABLE');
+  });
+});
+
+describe('Character profile derivation and persistence helpers', () => {
+  it('merges project fields, master_studio brief/art_style, and locked master fallback cleanly', () => {
+    const derived = deriveCharacterProfile(
+      {
+        id: 'p1',
+        name: 'test',
+        character_name: 'test',
+        character_bible: '',
+        prompt_rules: '',
+        settings: { ink_rim: { mix: 0 } },
+      },
+      {
+        brief_rev: 2,
+        ideation_rev: 3,
+        refs: [],
+        brief: {
+          persona: '暖白3D毛绒小羊',
+          anchors: '透亮粉耳与头顶小翘毛',
+          traits: '软萌乖巧',
+          avoid: '禁止黑描边',
+        },
+        ideation: {
+          art_style: {
+            name: '3D毛绒盲盒',
+            description: '柔和棚拍暖光与细腻绒毛质感',
+          },
+        },
+      },
+      null,
+    );
+    expect(derived.characterName).toBe('');
+    expect(derived.appearance).toBe('暖白3D毛绒小羊；透亮粉耳与头顶小翘毛');
+    expect(derived.styleRules).toContain('3D毛绒盲盒');
+    expect(derived.traits).toBe('软萌乖巧');
+    expect(derived.avoid).toBe('禁止黑描边');
+    expect(derived.edgeRim).toBe('soft_auto');
+    expect(derived.hasSavedProfile).toBe(true);
+  });
+
+  it('builds consistent project patch and master_studio update payloads', () => {
+    const draft = {
+      characterName: '暖白小羊',
+      appearance: '暖白色细软3D绒毛小羊，透亮粉耳',
+      styleRules: '3D柔和绒毛盲盒，无黑色描边',
+      traits: '软萌乖巧',
+      avoid: '不要额外小鸟配角',
+      edgeRim: 'soft_auto' as const,
+    };
+    const projPatch = buildProjectPatchFromProfile(draft, { autopilot: 'full' });
+    expect(projPatch.character_name).toBe('暖白小羊');
+    expect(projPatch.character_bible).toBe(draft.appearance);
+    expect(projPatch.prompt_rules).toBe(draft.styleRules);
+    expect((projPatch.settings as { ink_rim?: { mix?: number } }).ink_rim?.mix).toBe(0);
+
+    const studioPayload = buildMasterStudioPayloadFromProfile(draft, {
+      brief_rev: 4,
+      ideation_rev: 5,
+      refs: [],
+      brief: { usage: '微信日常', extra: '保留' },
+      ideation: { art_style: { line: '旧2D黑线', palette_hex: ['#FFF8EE'] }, concepts: [] },
+    });
+    expect(studioPayload.brief_rev).toBe(4);
+    expect(studioPayload.ideation_rev).toBe(5);
+    expect((studioPayload.brief as Record<string, unknown>).persona).toBe(draft.appearance);
+    expect((studioPayload.brief as Record<string, unknown>).avoid).toBe(draft.avoid);
+    expect((studioPayload.brief as Record<string, unknown>).usage).toBe('微信日常');
+    const artStyle = ((studioPayload.ideation as Record<string, unknown>).art_style as Record<string, unknown>);
+    expect(artStyle.description).toBe(draft.styleRules);
+    expect(artStyle.line).toBe('');
+    expect(artStyle.palette_hex).toEqual(['#FFF8EE']);
   });
 });

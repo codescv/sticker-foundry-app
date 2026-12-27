@@ -39,6 +39,7 @@ interface StudioState {
   refreshMasterOnly: (pid?: string) => Promise<void>;
   refreshAlbumData: (aid?: string) => Promise<void>;
   refreshThreads: (pid?: string) => Promise<void>;
+  patchProjectLocal: (pid: string, patch: Partial<ProjectSummary>) => void;
   appendSlotLocal: (slot: StickerSlot) => void;
   patchSlotLocal: (slotId: string, patch: Partial<StickerSlot>) => void;
   removeSlotLocal: (slotId: string) => void;
@@ -151,7 +152,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!pid) return;
     const api = getRuntime().api;
 
-    const [masterStudio, slots, batches, threads, albums, exports, designerProfile] = await Promise.all([
+    const [projectDetail, masterStudio, slots, batches, threads, albums, exports, designerProfile] = await Promise.all([
+      api.getProject(pid).catch(() => null),
       api.getMasterStudio(pid).catch(() => null),
       api.getSlots(pid).catch(() => [] as StickerSlot[]),
       api.getBatches(pid).catch(() => [] as BatchSummary[]),
@@ -169,7 +171,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ? currentAlbumId
         : albums[0]?.id) ?? null;
 
-    set({
+    set((s) => ({
+      projects: projectDetail
+        ? s.projects.map((p) => (p.id === pid ? { ...p, ...projectDetail } : p))
+        : s.projects,
       masterStudio,
       slots,
       batches,
@@ -178,7 +183,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeAlbumId,
       designerProfile,
       exports,
-    });
+    }));
 
     if (activeAlbumId) {
       await get().refreshAlbumData(activeAlbumId);
@@ -197,12 +202,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const pid = pidArg ?? get().activeProjectId;
     if (!pid) return;
     const api = getRuntime().api;
-    const [masterStudio, threads] = await Promise.all([
+    const [projectDetail, masterStudio, threads] = await Promise.all([
+      api.getProject(pid).catch(() => null),
       api.getMasterStudio(pid).catch(() => null),
       api.getAgentThreads(pid).catch(() => null),
     ]);
     if (get().activeProjectId && get().activeProjectId !== pid) return;
     set((s) => ({
+      projects: projectDetail
+        ? s.projects.map((p) => (p.id === pid ? { ...p, ...projectDetail } : p))
+        : s.projects,
       masterStudio: masterStudio ?? s.masterStudio,
       threads: threads ?? s.threads,
     }));
@@ -224,6 +233,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!pid) return;
     const threads = await getRuntime().api.getAgentThreads(pid).catch(() => get().threads);
     set({ threads });
+  },
+
+  patchProjectLocal(pid, patch) {
+    set((s) => ({
+      projects: s.projects.map((p) =>
+        p.id === pid
+          ? {
+              ...p,
+              ...patch,
+              settings: patch.settings ? { ...(p.settings ?? {}), ...patch.settings } : p.settings,
+            }
+          : p,
+      ),
+    }));
   },
 
   appendSlotLocal(slot) {
