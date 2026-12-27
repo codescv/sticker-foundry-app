@@ -182,7 +182,12 @@ export function IdeaGeneratorScreen() {
       const created = await getRuntime().api.createSlot(activeProjectId, {
         meaning_word: defaultName,
         caption: '',
-        concept: { motion: t('s2ActionPlaceholder'), mood: 'happy' },
+        concept: {
+          motion: t('s2ActionPlaceholder'),
+          start_desc: t('s2ActionPlaceholder'),
+          end_edit: t('s2ActionPlaceholder'),
+          mood: 'happy',
+        },
       });
       if (created?.id) {
         const normalized: StickerSlot = {
@@ -213,15 +218,14 @@ export function IdeaGeneratorScreen() {
     const idx = slots.findIndex((s) => s.id === slotId);
     const nextName = editName.trim() || editCaption.trim() || `#${idx >= 0 ? idx + 1 : 1}`;
     const nextCaption = editCaption.trim();
+    const motionTrimmed = editMotion.trim();
+    const startTrimmed = editStartDesc.trim() || motionTrimmed;
+    const endTrimmed = editEndEdit.trim() || motionTrimmed;
     const nextConcept: NonNullable<StickerSlot['concept']> = {
       ...(editingSlot.concept ?? {}),
-      motion: editMotion.trim(),
-      ...(editStartDesc.trim() || editingSlot.concept?.start_desc
-        ? { start_desc: editStartDesc.trim() }
-        : {}),
-      ...(editEndEdit.trim() || editingSlot.concept?.end_edit
-        ? { end_edit: editEndEdit.trim() }
-        : {}),
+      motion: motionTrimmed,
+      ...(startTrimmed ? { start_desc: startTrimmed } : {}),
+      ...(endTrimmed ? { end_edit: endTrimmed } : {}),
     };
     try {
       const updated = await getRuntime().api.patchSlot(slotId, {
@@ -296,7 +300,7 @@ export function IdeaGeneratorScreen() {
           })
           .catch(() => undefined);
       }
-      await api.startBatchRun(activeProjectId, Array.from(selectedIds));
+      await api.startBatchRun(activeProjectId, Array.from(selectedIds), 'full');
       void hapticSuccess();
       await refreshProjectData(activeProjectId);
       setTab('board');
@@ -555,7 +559,7 @@ export function IdeaGeneratorScreen() {
                         fontSize: 12,
                         color: 'var(--ink-2)',
                         display: '-webkit-box',
-                        WebkitLineClamp: 2,
+                        WebkitLineClamp: 3,
                         WebkitBoxOrient: 'vertical',
                         overflow: 'hidden',
                         lineHeight: 1.45,
@@ -692,37 +696,35 @@ export function IdeaGeneratorScreen() {
                 />
               </label>
 
-              {(editStartDesc.length > 0 || Boolean(editingSlot.concept?.start_desc)) && (
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-2)' }}>
-                    {t('s2StartDescLabel')}
-                  </span>
-                  <textarea
-                    rows={4}
-                    className="sf-textarea"
-                    style={{ minHeight: 100, fontSize: 13, lineHeight: 1.55, padding: '10px 12px' }}
-                    value={editStartDesc}
-                    onChange={(e) => setEditStartDesc(e.target.value)}
-                    data-testid="slot-start-desc-input"
-                  />
-                </label>
-              )}
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-2)' }}>
+                  {t('s2StartDescLabel')}
+                </span>
+                <textarea
+                  rows={4}
+                  className="sf-textarea"
+                  style={{ minHeight: 100, fontSize: 13, lineHeight: 1.55, padding: '10px 12px' }}
+                  placeholder={t('s2ActionPlaceholder')}
+                  value={editStartDesc}
+                  onChange={(e) => setEditStartDesc(e.target.value)}
+                  data-testid="slot-start-desc-input"
+                />
+              </label>
 
-              {(editEndEdit.length > 0 || Boolean(editingSlot.concept?.end_edit)) && (
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-2)' }}>
-                    {t('s2EndDescLabel')}
-                  </span>
-                  <textarea
-                    rows={4}
-                    className="sf-textarea"
-                    style={{ minHeight: 100, fontSize: 13, lineHeight: 1.55, padding: '10px 12px' }}
-                    value={editEndEdit}
-                    onChange={(e) => setEditEndEdit(e.target.value)}
-                    data-testid="slot-end-desc-input"
-                  />
-                </label>
-              )}
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-2)' }}>
+                  {t('s2EndDescLabel')}
+                </span>
+                <textarea
+                  rows={4}
+                  className="sf-textarea"
+                  style={{ minHeight: 100, fontSize: 13, lineHeight: 1.55, padding: '10px 12px' }}
+                  placeholder={t('s2ActionPlaceholder')}
+                  value={editEndEdit}
+                  onChange={(e) => setEditEndEdit(e.target.value)}
+                  data-testid="slot-end-desc-input"
+                />
+              </label>
 
               <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
                 <button

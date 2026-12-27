@@ -266,10 +266,30 @@ export interface StickerSlot {
     [key: string]: unknown;
   };
   selected?: boolean;
-  status?: 'draft' | 'queued' | 'running' | 'awaiting_pick' | 'ready' | 'failed' | string;
+  status?:
+    | 'idea'
+    | 'in_progress'
+    | 'review'
+    | 'approved'
+    | 'parked'
+    | 'draft'
+    | 'queued'
+    | 'running'
+    | 'awaiting_pick'
+    | 'ready'
+    | 'failed'
+    | string;
   state?: string;
   progress?: number;
   stage?: 'keyframe' | 'video' | 'matte' | 'assemble' | 'qa' | string;
+  active_job?: {
+    id: string;
+    batch_id?: string | null;
+    candidate_id?: string | null;
+    kind?: string;
+    state?: string;
+    progress?: number;
+  } | null;
   champion_id?: string | null;
   champion_candidate_id?: string | null;
   champion?: SlotCandidate | null;

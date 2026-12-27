@@ -2,18 +2,27 @@ import type { StickerSlot } from './types';
 
 export interface IdeatedSlotProposal {
   canon_key?: string;
+  group_label?: string;
   caption?: string;
   meaning_word?: string;
+  alt_meaning_word?: string;
   action?: string;
   motion?: string;
   mood?: string;
   start_desc?: string;
   end_edit?: string;
   concept?: {
+    intent?: string;
+    emotion?: string;
+    action?: string;
     motion?: string;
     mood?: string;
     start_desc?: string;
     end_edit?: string;
+    props?: string[];
+    key_hint?: string;
+    mode_hint?: string;
+    scale_mode?: string;
     [key: string]: unknown;
   };
 }
@@ -36,13 +45,22 @@ export function dedupSlotProposals(
   maxCount: number,
 ): Array<{
   canon_key?: string;
+  group_label?: string;
   caption: string;
   meaning_word: string;
+  alt_meaning_word?: string;
   concept: {
+    intent?: string;
+    emotion?: string;
+    action?: string;
     motion: string;
     mood?: string;
-    start_desc?: string;
-    end_edit?: string;
+    start_desc: string;
+    end_edit: string;
+    props?: string[];
+    key_hint?: string;
+    mode_hint?: string;
+    scale_mode?: string;
   };
 }> {
   const seen = new Set<string>();
@@ -56,13 +74,22 @@ export function dedupSlotProposals(
   const limit = Math.max(1, Math.min(24, Math.floor(maxCount) || 8));
   const out: Array<{
     canon_key?: string;
+    group_label?: string;
     caption: string;
     meaning_word: string;
+    alt_meaning_word?: string;
     concept: {
+      intent?: string;
+      emotion?: string;
+      action?: string;
       motion: string;
       mood?: string;
-      start_desc?: string;
-      end_edit?: string;
+      start_desc: string;
+      end_edit: string;
+      props?: string[];
+      key_hint?: string;
+      mode_hint?: string;
+      scale_mode?: string;
     };
   }> = [];
 
@@ -79,20 +106,42 @@ export function dedupSlotProposals(
     if (capKey) seen.add(capKey);
 
     const motion =
-      String(raw.concept?.motion ?? raw.motion ?? raw.action ?? '').trim() || rawName || rawCaption;
+      String(raw.concept?.motion ?? raw.motion ?? raw.action ?? raw.concept?.action ?? '').trim() ||
+      rawName ||
+      rawCaption;
     const mood = String(raw.concept?.mood ?? raw.mood ?? '').trim() || undefined;
-    const startDesc = String(raw.concept?.start_desc ?? raw.start_desc ?? '').trim() || undefined;
-    const endEdit = String(raw.concept?.end_edit ?? raw.end_edit ?? '').trim() || undefined;
+    const intent = String(raw.concept?.intent ?? '').trim() || undefined;
+    const emotion = String(raw.concept?.emotion ?? '').trim() || undefined;
+    const action = String(raw.concept?.action ?? raw.action ?? '').trim() || undefined;
+    const startDesc = String(raw.concept?.start_desc ?? raw.start_desc ?? '').trim() || motion;
+    const endEdit = String(raw.concept?.end_edit ?? raw.end_edit ?? '').trim() || motion;
+    const props = Array.isArray(raw.concept?.props)
+      ? raw.concept.props.map((p) => String(p).trim()).filter(Boolean)
+      : undefined;
+    const keyHint = String(raw.concept?.key_hint ?? '').trim() || undefined;
+    const modeHint = String(raw.concept?.mode_hint ?? '').trim() || undefined;
+    const scaleMode = String(raw.concept?.scale_mode ?? '').trim() || undefined;
+    const groupLabel = String(raw.group_label ?? '').trim() || undefined;
+    const altMeaning = String(raw.alt_meaning_word ?? '').trim() || undefined;
 
     out.push({
       ...(raw.canon_key ? { canon_key: String(raw.canon_key).trim() } : {}),
+      ...(groupLabel ? { group_label: groupLabel } : {}),
       caption: rawCaption,
       meaning_word: rawName,
+      ...(altMeaning ? { alt_meaning_word: altMeaning } : {}),
       concept: {
+        ...(intent ? { intent } : {}),
+        ...(emotion ? { emotion } : {}),
+        ...(action ? { action } : {}),
         motion,
         ...(mood ? { mood } : {}),
-        ...(startDesc ? { start_desc: startDesc } : {}),
-        ...(endEdit ? { end_edit: endEdit } : {}),
+        start_desc: startDesc,
+        end_edit: endEdit,
+        ...(props && props.length ? { props } : {}),
+        ...(keyHint ? { key_hint: keyHint } : {}),
+        ...(modeHint ? { mode_hint: modeHint } : {}),
+        ...(scaleMode ? { scale_mode: scaleMode } : {}),
       },
     });
   }

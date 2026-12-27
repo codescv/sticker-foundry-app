@@ -337,6 +337,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
                     progress,
                     ...(stage ? { stage } : {}),
                     state,
+                    active_job: {
+                      ...(slot.active_job ?? { id: jobId || 'active' }),
+                      ...(jobId ? { id: jobId } : {}),
+                      ...(stage ? { kind: stage } : {}),
+                      state,
+                      progress,
+                    },
                   }
                 : slot,
             ),

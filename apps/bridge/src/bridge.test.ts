@@ -250,9 +250,9 @@ describe('@sticker-foundry/bridge security & passive invariants', () => {
     expect((goodFork.body as any).data.seq).toBe(3);
 
     // Optional hourly paid-call cap blocks 3rd call when cap=2
-    const r1 = await dispatcher.dispatch({ method: 'POST', path: '/api/runs', body: { project_id: mock.defaultProjectId, slot_ids: ['slot_01'] } }, 'dev_test');
-    const r2 = await dispatcher.dispatch({ method: 'POST', path: '/api/runs', body: { project_id: mock.defaultProjectId, slot_ids: ['slot_01'] } }, 'dev_test');
-    const r3 = await dispatcher.dispatch({ method: 'POST', path: '/api/runs', body: { project_id: mock.defaultProjectId, slot_ids: ['slot_01'] } }, 'dev_test');
+    const r1 = await dispatcher.dispatch({ method: 'POST', path: '/api/runs', body: { project_id: mock.defaultProjectId, slot_ids: ['slot_01'], mode: 'full' } }, 'dev_test');
+    const r2 = await dispatcher.dispatch({ method: 'POST', path: '/api/runs', body: { project_id: mock.defaultProjectId, slot_ids: ['slot_01'], mode: 'full' } }, 'dev_test');
+    const r3 = await dispatcher.dispatch({ method: 'POST', path: '/api/runs', body: { project_id: mock.defaultProjectId, slot_ids: ['slot_01'], mode: 'full' } }, 'dev_test');
     expect(r1.status).toBe(200);
     expect(r2.status).toBe(200);
     expect(r3.status).toBe(429);

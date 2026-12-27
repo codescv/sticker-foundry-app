@@ -16,6 +16,9 @@ export function errorText(err: unknown, t: TranslateFn): string {
     if (code === 'BUSY' || code === 'RUN_ACTIVE') return t('errBusy');
     if (code === 'JOBS_ACTIVE') return t('errJobsActive');
     if (code === 'INPUT_REQUIRED') return t('errInputRequired');
+    if (code === 'MASTER_NOT_LOCKED') return t('errMasterNotLocked');
+    if (code === 'CONCEPT_INCOMPLETE') return t('errConceptIncomplete');
+    if (code === 'CAPABILITY_MISSING') return t('errCapabilityMissing');
     if (code === 'STALE_REVISION') return t('errStaleRevision');
     if (code === 'ENGINE_OFFLINE') return t('errEngineOffline');
     if (code === 'EMAIL_BRIDGE_UNAVAILABLE') return t('errAgentChannelUnavailable');

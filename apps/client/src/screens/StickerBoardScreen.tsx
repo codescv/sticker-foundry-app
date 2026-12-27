@@ -9,6 +9,9 @@ import {
   isBatchCompleted,
   isBoardBatch,
   resolveBatchStageIndex,
+  resolveBoardSlotStatus,
+  resolveSlotProgressPct,
+  resolveSlotStageKey,
 } from '../net/batchProgress';
 import { getSlotCaption, getSlotName, hasDistinctCaption, isTextlessSlot } from '../net/slotLabels';
 import type { SlotComment, StickerSlot } from '../net/types';
@@ -20,27 +23,6 @@ type BoardFilter = 'all' | 'pass' | 'warn' | 'gen';
 
 interface SlotCommentWithSlot extends SlotComment {
   slot: StickerSlot;
-}
-
-function slotStatus(slot: StickerSlot): 'pass' | 'warn' | 'gen' {
-  const st =
-    slot.status ||
-    slot.state ||
-    slot.champion?.status ||
-    slot.champion?.state ||
-    slot.latest_candidate?.status ||
-    slot.latest_candidate?.state;
-  if (st === 'queued' || st === 'running' || st === 'building') return 'gen';
-  const qa =
-    slot.qa_status ||
-    slot.champion?.effective_qa_verdict ||
-    slot.champion?.qa_verdict ||
-    slot.champion?.qa_status ||
-    slot.latest_candidate?.effective_qa_verdict;
-  const issueCount =
-    (slot.qa_issues?.length ?? 0) + (slot.champion?.qa?.issues?.length ?? 0);
-  if (qa === 'warn' || qa === 'fail' || issueCount > 0) return 'warn';
-  return 'pass';
 }
 
 function getSlotThumbUrl(slot: StickerSlot): string | undefined {
@@ -93,10 +75,10 @@ export function StickerBoardScreen() {
     let gen = 0;
     let openComments = 0;
     for (const s of slots) {
-      const k = slotStatus(s);
+      const k = resolveBoardSlotStatus(s);
       if (k === 'pass') pass += 1;
       else if (k === 'warn') warn += 1;
-      else gen += 1;
+      else if (k === 'gen') gen += 1;
       openComments += s.open_comments ?? 0;
     }
     return { all: slots.length, pass, warn, gen, openComments };
@@ -104,7 +86,7 @@ export function StickerBoardScreen() {
 
   const filteredSlots = useMemo(() => {
     if (filter === 'all') return slots;
-    return slots.filter((s) => slotStatus(s) === filter);
+    return slots.filter((s) => resolveBoardSlotStatus(s) === filter);
   }, [slots, filter]);
 
   const repliedThreads = threads.filter((th) => th.status === 'replied' && th.scope === 'slot');
@@ -356,7 +338,7 @@ export function StickerBoardScreen() {
       ) : (
         <div className="s3-grid">
           {filteredSlots.map((slot, idx) => {
-            const st = slotStatus(slot);
+            const st = resolveBoardSlotStatus(slot);
             const champion = slot.champion ?? slot.latest_candidate ?? slot.awaiting_picks?.[0];
             const championId = slot.champion_id || slot.champion_candidate_id || champion?.id;
             const thumbUrl = getSlotThumbUrl(slot);
@@ -369,10 +351,16 @@ export function StickerBoardScreen() {
             );
             const firstQaIssue =
               slot.qa_issues?.[0] || slot.champion?.qa?.issues?.[0]?.code;
-            const progress = Math.max(
-              0,
-              Math.min(100, Math.round((slot.progress ?? 0.65) * (slot.progress && slot.progress <= 1 ? 100 : 1))),
-            );
+            const progress = resolveSlotProgressPct(slot);
+            const stageKey = resolveSlotStageKey(slot);
+            const stageLabel =
+              stageKey === 'video'
+                ? t('s3StageVideo')
+                : stageKey === 'matte'
+                  ? t('s3StageMatte')
+                  : stageKey === 'qa'
+                    ? t('s3StageQa')
+                    : t('s3StageKeyframe');
             const openCount = slot.open_comments ?? 0;
 
             const openDetail = () => {
@@ -419,6 +407,18 @@ export function StickerBoardScreen() {
                     {st === 'gen' && (
                       <span className="qa-pill gen">{t('s3QaGen')}</span>
                     )}
+                    {st === 'draft' && (
+                      <span
+                        className="qa-pill"
+                        style={{
+                          background: '#F3EDE4',
+                          color: 'var(--taupe)',
+                          border: '1px solid #E5D9C8',
+                        }}
+                      >
+                        {t('s3QaDraft')}
+                      </span>
+                    )}
 
                     {st === 'gen' ? (
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
@@ -438,8 +438,22 @@ export function StickerBoardScreen() {
                           />
                         </svg>
                         <span className="num-font" style={{ fontSize: 10.5, color: 'var(--sky-deep)' }}>
-                          {progress}%
+                          {stageLabel} · {progress}%
                         </span>
+                      </div>
+                    ) : st === 'draft' || !thumbUrl ? (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 5,
+                          color: 'var(--taupe-soft)',
+                        }}
+                      >
+                        <Icon name="sparkle" size={22} color="#C7B9A8" />
+                        <span style={{ fontSize: 10.5, fontWeight: 600 }}>{t('s3DraftMatHint')}</span>
                       </div>
                     ) : (
                       <CachedStickerImg
@@ -475,9 +489,11 @@ export function StickerBoardScreen() {
                             <span>{openCount}</span>
                           </span>
                         )}
-                        <span className="num-font" style={{ fontSize: 10, color: 'var(--taupe-soft)' }}>
-                          v{champion?.seq ?? 1}
-                        </span>
+                        {champion?.seq !== undefined && (
+                          <span className="num-font" style={{ fontSize: 10, color: 'var(--taupe-soft)' }}>
+                            v{champion.seq}
+                          </span>
+                        )}
                       </div>
                     </div>
                     {(isTextlessSlot(slot) || hasDistinctCaption(slot)) && (

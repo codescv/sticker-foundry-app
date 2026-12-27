@@ -1488,6 +1488,21 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     }
 
     if (method === 'POST' && pathname === '/api/runs') {
+      const VALID_RUN_MODES = new Set([
+        'full',
+        'keyframes_to_gif',
+        'kf_start_only',
+        'kf_end_only',
+        'video_to_gif',
+        'v2v_remake',
+        'puppet',
+        'rematte',
+        'reassemble_only',
+      ]);
+      const mode = typeof b.mode === 'string' ? b.mode : '';
+      if (!VALID_RUN_MODES.has(mode)) {
+        return err(400, 'BAD_REQUEST', `Invalid run mode: ${String(b.mode)}`);
+      }
       const pid = String(b.project_id || projectId);
       const p = projects.get(pid);
       if (!p) return err(404, 'NOT_FOUND', `Project not found: ${pid}`);
@@ -1499,7 +1514,7 @@ export function createMockStudioAdapter(): MockStudioAdapter {
         id: batchId,
         project_id: pid,
         state: 'running',
-        mode: String(b.mode || 'full'),
+        mode,
         max_paid_calls: slotIds.length * 2,
         spent_paid_calls: slotIds.length,
         created_at: Date.now(),

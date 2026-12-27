@@ -420,12 +420,16 @@ export class StudioApiClient {
   }
 
   // Screen 03 Batch Generation & Board
-  async startBatchRun(pid: string, slotIds: string[]): Promise<{ batch_id?: string; batch?: BatchSummary }> {
+  async startBatchRun(
+    pid: string,
+    slotIds: string[],
+    mode: string = 'full',
+  ): Promise<{ batch_id?: string; batch?: BatchSummary }> {
     const { data } = await this.call<{ batch_id?: string; batch?: BatchSummary }>({
       method: 'POST',
       path: '/api/runs',
       headers: { 'idempotency-key': newIdempotencyKey() },
-      body: { project_id: pid, slot_ids: slotIds },
+      body: { project_id: pid, slot_ids: slotIds, mode },
     });
     return data;
   }

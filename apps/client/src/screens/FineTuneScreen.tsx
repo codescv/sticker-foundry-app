@@ -3,7 +3,12 @@ import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
-import { resolveGifPreviewUrl } from '../net/batchProgress';
+import {
+  resolveBoardSlotStatus,
+  resolveGifPreviewUrl,
+  resolveSlotProgressPct,
+  resolveSlotStageKey,
+} from '../net/batchProgress';
 import {
   buildCanvasPatchOps,
   buildForkPayload,
@@ -65,6 +70,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
   const [backdrop, setBackdrop] = useState<BackdropMode>('checker');
   const [showGuides, setShowGuides] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [startingGen, setStartingGen] = useState(false);
   const saveLockRef = useRef(false);
   const [forkedCandidate, setForkedCandidate] = useState<{ id: string; seq: number } | null>(null);
 
@@ -96,7 +102,33 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
     slot?.latest_candidate?.id;
 
   const liveGifUrl = resolveGifPreviewUrl(candidate, slot);
+  const slotBoardStatus = slot ? resolveBoardSlotStatus(slot) : 'draft';
+  const isSlotGenerating = slotBoardStatus === 'gen';
+  const genPct = slot ? resolveSlotProgressPct(slot) : 12;
+  const genStageKey = slot ? resolveSlotStageKey(slot) : 'keyframe';
+  const genStageLabel =
+    genStageKey === 'video'
+      ? t('s3StageVideo')
+      : genStageKey === 'matte'
+        ? t('s3StageMatte')
+        : genStageKey === 'qa'
+          ? t('s3StageQa')
+          : t('s3StageKeyframe');
   const openCommentsCount = slot?.open_comments ?? 0;
+
+  const handleGenerateSingleSlot = async () => {
+    if (!activeProjectId || !slot || startingGen) return;
+    setStartingGen(true);
+    try {
+      await getRuntime().api.startBatchRun(activeProjectId, [slot.id], 'full');
+      void hapticSuccess();
+      await refreshProjectData(activeProjectId);
+    } catch (err) {
+      showToast(errorText(err, t), 'danger');
+    } finally {
+      setStartingGen(false);
+    }
+  };
 
   const commitDraft = useCallback((next: FineTuneRecipe, recordHistory = true) => {
     setDraft((prev) => {
@@ -563,7 +595,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
 
         {/* Large Live 480px Animated GIF Stage + Interactive Guides/Caption Canvas Overlay */}
         <div className={`wysiwyg-frame ${backdropClass}`}>
-          {liveGifUrl && (
+          {liveGifUrl ? (
             <CachedStickerImg
               src={liveGifUrl}
               alt={getSlotName(slot) || t('s4Title')}
@@ -574,37 +606,94 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
                 ...(capDirty ? { clipPath: `inset(0 0 ${bottomClipPct}% 0)` } : {}),
               }}
             />
+          ) : (
+            <div
+              data-testid="finetune-empty-state"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 10,
+                padding: 24,
+                textAlign: 'center',
+                background: 'rgba(251, 248, 243, 0.92)',
+                zIndex: 3,
+              }}
+            >
+              {isSlotGenerating ? (
+                <>
+                  <Icon name="spinner" size={28} color="var(--sky-deep)" />
+                  <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>
+                    {t('s4GeneratingTitle')}
+                  </div>
+                  <div className="info-pill num-font" style={{ fontSize: 12 }}>
+                    {t('s4GeneratingStage', { stage: genStageLabel, pct: genPct })}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--taupe)', maxWidth: 260, lineHeight: 1.5 }}>
+                    {t('s4GeneratingDesc')}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <Icon name="sparkle" size={28} color="var(--persimmon)" />
+                  <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>
+                    {t('s4NotGeneratedTitle')}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--taupe)', maxWidth: 260, lineHeight: 1.5 }}>
+                    {t('s4NotGeneratedDesc')}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ marginTop: 4 }}
+                    disabled={startingGen || !activeProjectId}
+                    onClick={() => void handleGenerateSingleSlot()}
+                    data-testid="finetune-generate-now-btn"
+                  >
+                    <Icon name={startingGen ? 'spinner' : 'bolt'} size={14} />
+                    <span>{startingGen ? t('s2BatchStarting') : t('s4GenerateNowBtn')}</span>
+                  </button>
+                </>
+              )}
+            </div>
           )}
 
-          <canvas
-            ref={canvasRef}
-            width={BACKING_SIZE}
-            height={BACKING_SIZE}
-            className="wysiwyg-canvas"
-            data-testid="finetune-canvas"
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-          />
+          {liveGifUrl && (
+            <canvas
+              ref={canvasRef}
+              width={BACKING_SIZE}
+              height={BACKING_SIZE}
+              className="wysiwyg-canvas"
+              data-testid="finetune-canvas"
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+            />
+          )}
 
-          <span
-            className="num-font"
-            style={{
-              position: 'absolute',
-              top: 8,
-              left: 10,
-              fontSize: 10,
-              color: 'var(--taupe)',
-              background: 'rgba(255,255,255,0.88)',
-              border: '1px solid #E5DCD0',
-              padding: '2px 7px',
-              borderRadius: 7,
-              pointerEvents: 'none',
-            }}
-          >
-            {t('s4GifBadge')}
-          </span>
+          {liveGifUrl && (
+            <span
+              className="num-font"
+              style={{
+                position: 'absolute',
+                top: 8,
+                left: 10,
+                fontSize: 10,
+                color: 'var(--taupe)',
+                background: 'rgba(255,255,255,0.88)',
+                border: '1px solid #E5DCD0',
+                padding: '2px 7px',
+                borderRadius: 7,
+                pointerEvents: 'none',
+              }}
+            >
+              {t('s4GifBadge')}
+            </span>
+          )}
         </div>
 
         {/* Controls: Size & Position */}
@@ -829,7 +918,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
           type="button"
           className="btn btn-primary"
           style={{ flex: 1.4, height: 48, fontSize: 14 }}
-          disabled={saving || patchOps.length === 0}
+          disabled={saving || patchOps.length === 0 || !resolvedCandidateId || !liveGifUrl}
           onClick={() => void handleSaveFork()}
           data-testid="finetune-save-btn"
         >

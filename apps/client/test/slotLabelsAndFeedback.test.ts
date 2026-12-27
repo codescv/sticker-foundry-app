@@ -33,7 +33,9 @@ import {
   isBatchCompleted,
   isBoardBatch,
   resolveBatchStageIndex,
+  resolveBoardSlotStatus,
   resolveGifPreviewUrl,
+  resolveSlotProgressPct,
 } from '../src/net/batchProgress';
 import { normalizeRecipe } from '../src/net/patchOps';
 import {
@@ -149,7 +151,7 @@ describe('Android APK updater helpers', () => {
     expect(res.apkSizeBytes).toBe(9876543);
     expect(res.apkUrl).toContain('github.com');
     expect(res.sha256SumsUrl).toContain('SHA256SUMS.txt');
-    expect(APP_VERSION).toBe('0.1.10');
+    expect(APP_VERSION).toBe('0.1.11');
   });
 });
 
@@ -270,6 +272,65 @@ describe('Board batch progress & GIF preview helpers', () => {
       ),
     ).toBe('/m/s480.gif');
     expect(resolveGifPreviewUrl({ gif240_url: '/m/a240.gif' }, null)).toBe('/m/a240.gif');
+  });
+
+  it('classifies ungenerated idea slots as draft and in_progress/active_job slots as gen', () => {
+    expect(resolveBoardSlotStatus({ id: 's_idea', caption: '早安', status: 'idea', champion: null })).toBe('draft');
+    expect(
+      resolveBoardSlotStatus({
+        id: 's_inprog',
+        caption: '早安',
+        status: 'in_progress',
+        champion: null,
+        latest_candidate: { id: 'c1', seq: 1, status: 'building' },
+      }),
+    ).toBe('gen');
+    expect(
+      resolveBoardSlotStatus({
+        id: 's_active',
+        caption: '早安',
+        status: 'idea',
+        active_job: { id: 'j1', kind: 'kf_start', state: 'queued', progress: 0 },
+      }),
+    ).toBe('gen');
+    expect(
+      resolveBoardSlotStatus({
+        id: 's_failed',
+        caption: '早安',
+        status: 'in_progress',
+        champion: null,
+        latest_candidate: { id: 'c1', seq: 1, status: 'failed' },
+      }),
+    ).toBe('warn');
+    expect(
+      resolveBoardSlotStatus({
+        id: 's_ready',
+        caption: '早安',
+        status: 'review',
+        champion: { id: 'c1', seq: 1, status: 'ready', gif240_url: '/m/a.gif', qa_verdict: 'pass' },
+      }),
+    ).toBe('pass');
+
+    expect(resolveSlotProgressPct({ active_job: { id: 'j1', kind: 'kf_start', state: 'running', progress: 0 } })).toBe(15);
+    expect(resolveSlotProgressPct({ active_job: { id: 'j2', kind: 'video_i2v', state: 'running', progress: 0 } })).toBe(58);
+    expect(resolveSlotProgressPct({ active_job: { id: 'j3', kind: 'matte', state: 'running', progress: 0.84 } })).toBe(84);
+  });
+
+  it('sends explicit mode="full" in startBatchRun payload', async () => {
+    let capturedReq: unknown = null;
+    const fakeWs = {
+      rpc: async (req: unknown) => {
+        capturedReq = req;
+        return { status: 200, body: { ok: true, data: { batch_id: 'b_1' } } };
+      },
+    } as unknown as import('../src/net/wsClient').RelayWsClient;
+    const api = new StudioApiClient(fakeWs);
+    await api.startBatchRun('proj_1', ['s1', 's2']);
+    expect(capturedReq).toMatchObject({
+      method: 'POST',
+      path: '/api/runs',
+      body: { project_id: 'proj_1', slot_ids: ['s1', 's2'], mode: 'full' },
+    });
   });
 });
 
