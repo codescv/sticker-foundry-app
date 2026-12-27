@@ -459,6 +459,14 @@ export class StudioApiClient {
     });
   }
 
+  async cancelJob(jobId: string): Promise<void> {
+    await this.call({
+      method: 'POST',
+      path: `/api/jobs/${encodeURIComponent(jobId)}/cancel`,
+      body: {},
+    });
+  }
+
   async acceptTopKeyframes(batchId: string): Promise<unknown> {
     const { data } = await this.call({
       method: 'POST',
@@ -682,6 +690,20 @@ export class StudioApiClient {
       query: { pid },
     });
     return Array.isArray(data) ? data : (data?.threads ?? []);
+  }
+
+  async cancelAgentThreads(payload: {
+    project_id: string;
+    scope?: 'slot' | 'master' | 'art';
+    thread_ids?: string[];
+    slot_ids?: string[];
+  }): Promise<{ cancelled_count: number; cancelled_ids: string[] }> {
+    const { data } = await this.call<{ cancelled_count: number; cancelled_ids: string[] }>({
+      method: 'POST',
+      path: '/api/bridge/agent-threads/cancel',
+      body: payload,
+    });
+    return data;
   }
 
   // Screen 06 Export WeChat Release ZIP & Album Management

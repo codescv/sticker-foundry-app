@@ -82,4 +82,25 @@ export class ThreadStore {
     this.save();
     return { ...found };
   }
+
+  cancelPending(filter: {
+    projectId: string;
+    scope?: 'slot' | 'master' | 'art';
+    threadIds?: string[];
+    slotIds?: string[];
+  }): string[] {
+    const idSet = filter.threadIds && filter.threadIds.length > 0 ? new Set(filter.threadIds) : null;
+    const slotSet = filter.slotIds && filter.slotIds.length > 0 ? new Set(filter.slotIds) : null;
+    const cancelled: string[] = [];
+    for (const t of this.threads) {
+      if (t.status !== 'pending' || t.project_id !== filter.projectId) continue;
+      if (filter.scope && t.scope !== filter.scope) continue;
+      if (idSet && !idSet.has(t.id)) continue;
+      if (slotSet && (!t.slot_id || !slotSet.has(t.slot_id))) continue;
+      t.status = 'cancelled';
+      cancelled.push(t.id);
+    }
+    if (cancelled.length > 0) this.save();
+    return cancelled;
+  }
 }

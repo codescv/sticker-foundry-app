@@ -2,6 +2,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  CancelAgentThreadsReqSchema,
   CLIENT_UPLOAD_OBJECT_RE,
   FromMediaReqSchema,
   LIMITS,
@@ -164,6 +165,38 @@ export function createBridgeRoutes(deps: BridgeRoutesDeps): BridgeRouteHandler {
           ok: true,
           data: {
             threads: deps.threads.list(pid),
+          },
+        },
+      };
+    }
+
+    if (ctx.method === 'POST' && ctx.pathname === '/api/bridge/agent-threads/cancel') {
+      const parsed = CancelAgentThreadsReqSchema.safeParse(ctx.body);
+      if (!parsed.success) {
+        return {
+          status: 400,
+          body: {
+            ok: false,
+            error: {
+              code: 'BAD_REQUEST',
+              message: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
+            },
+          },
+        };
+      }
+      const cancelledIds = deps.threads.cancelPending({
+        projectId: parsed.data.project_id,
+        scope: parsed.data.scope,
+        threadIds: parsed.data.thread_ids,
+        slotIds: parsed.data.slot_ids,
+      });
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          data: {
+            cancelled_count: cancelledIds.length,
+            cancelled_ids: cancelledIds,
           },
         },
       };

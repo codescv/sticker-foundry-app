@@ -261,7 +261,7 @@ export const AgentThreadDtoSchema = z.object({
   subject: z.string(),
   summary: z.string(),
   sent_at: z.number().int().positive(),
-  status: z.enum(['pending', 'replied']),
+  status: z.enum(['pending', 'replied', 'cancelled']),
   replied_at: z.number().int().positive().nullable().optional(),
   new_candidate_id: z.string().nullable().optional(),
   new_seq: z.number().int().positive().nullable().optional(),
@@ -270,6 +270,14 @@ export const AgentThreadDtoSchema = z.object({
   preview_url: z.string().nullable().optional(),
 });
 export type AgentThreadDto = z.infer<typeof AgentThreadDtoSchema>;
+
+export const CancelAgentThreadsReqSchema = z.object({
+  project_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  scope: z.enum(['slot', 'master', 'art']).optional(),
+  thread_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(200).optional(),
+  slot_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(64).optional(),
+});
+export type CancelAgentThreadsReq = z.infer<typeof CancelAgentThreadsReqSchema>;
 
 export const SignedDownloadResSchema = z.object({
   export_id: z.string(),

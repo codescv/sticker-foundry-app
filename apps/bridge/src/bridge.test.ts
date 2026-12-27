@@ -1219,5 +1219,18 @@ echo "---END---" >> "${logPath}"
     mock.simulateAgentReply({ scope: 'slot', slotId: freshSlotId, label: 'Curated v1' });
     const reconciledGen = await reconcilePendingThreads(mock, threads);
     expect(reconciledGen.some((t) => t.slot_id === freshSlotId && t.new_seq === 1)).toBe(true);
+
+    // 6. cancelPending marks remaining pending slot threads as cancelled without touching replied threads
+    const stillPendingBefore = threads.listPending().filter((t) => t.slot_id === 'slot_01');
+    expect(stillPendingBefore.length).toBeGreaterThanOrEqual(1);
+    const cancelledIds = threads.cancelPending({
+      projectId: mock.defaultProjectId,
+      scope: 'slot',
+      slotIds: ['slot_01'],
+    });
+    expect(cancelledIds.length).toBe(stillPendingBefore.length);
+    expect(threads.listPending().filter((t) => t.slot_id === 'slot_01')).toHaveLength(0);
+    const freshAfterCancel = threads.list(mock.defaultProjectId).find((t) => t.slot_id === freshSlotId);
+    expect(freshAfterCancel?.status).toBe('replied');
   });
 });

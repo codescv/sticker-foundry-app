@@ -68,6 +68,8 @@ export function StickerBoardScreen() {
   const [inboxComments, setInboxComments] = useState<SlotCommentWithSlot[]>([]);
   const [sendingBatchComments, setSendingBatchComments] = useState(false);
   const sendBatchLockRef = useRef(false);
+  const [confirmCancelKind, setConfirmCancelKind] = useState<'batch' | 'agent' | null>(null);
+  const [cancellingTask, setCancellingTask] = useState(false);
 
   const pendingSlotThreads = useMemo(
     () => threads.filter((th) => th.scope === 'slot' && th.status === 'pending'),
@@ -86,7 +88,7 @@ export function StickerBoardScreen() {
     const activeSubjects = new Set(pendingSlotThreads.map((th) => th.subject));
     const latestSentAt = Math.max(...pendingSlotThreads.map((th) => Number(th.sent_at) || 0));
     const groupThreads = threads.filter(
-      (th) => th.scope === 'slot' && activeSubjects.has(th.subject),
+      (th) => th.scope === 'slot' && th.status !== 'cancelled' && activeSubjects.has(th.subject),
     );
     const total = Math.max(pendingSlotThreads.length, groupThreads.length);
     const pending = pendingSlotThreads.length;
@@ -139,6 +141,7 @@ export function StickerBoardScreen() {
         ? (latestBatch.job_counts.succeeded ?? 0)
         : counts.pass)
     : counts.pass;
+  const batchCancelled = latestBatch?.state === 'cancelled';
   const batchCompleted = latestBatch ? isBatchCompleted(latestBatch) : false;
   const pct =
     batchCompleted && latestBatch?.state === 'succeeded'
@@ -232,6 +235,33 @@ export function StickerBoardScreen() {
     }
   };
 
+  const handleConfirmCancelTask = async () => {
+    if (!activeProjectId || !confirmCancelKind || cancellingTask) return;
+    setCancellingTask(true);
+    try {
+      const api = getRuntime().api;
+      if (confirmCancelKind === 'batch' && latestBatch) {
+        await api.cancelBatch(latestBatch.id);
+        void hapticSuccess();
+        showToast(t('s3CancelBatchDone'), 'mint');
+        await refreshProjectData(activeProjectId);
+      } else if (confirmCancelKind === 'agent') {
+        await api.cancelAgentThreads({ project_id: activeProjectId, scope: 'slot' });
+        void hapticSuccess();
+        showToast(t('s3CancelAgentDone'), 'mint');
+        await Promise.all([
+          refreshThreads(activeProjectId),
+          refreshSlotsOnly(activeProjectId),
+        ]);
+      }
+      setConfirmCancelKind(null);
+    } catch (err) {
+      showToast(errorText(err, t), 'danger');
+    } finally {
+      setCancellingTask(false);
+    }
+  };
+
   return (
     <div className="sf-scroll" data-testid="screen-board">
       <header className="app-header">
@@ -284,9 +314,24 @@ export function StickerBoardScreen() {
                   : t('s3AgentBannerPending', { count: agentBatchProgress.pending })}
               </span>
             </div>
-            <span className="warn-pill num-font" style={{ fontSize: 10.5 }}>
-              {t('s3AgentBannerRemaining', { count: agentBatchProgress.pending })}
-            </span>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              <span className="warn-pill num-font" style={{ fontSize: 10.5 }}>
+                {t('s3AgentBannerRemaining', { count: agentBatchProgress.pending })}
+              </span>
+              <button
+                type="button"
+                className="btn btn-danger-soft btn-sm"
+                style={{ height: 26, padding: '0 8px', fontSize: 11, borderRadius: 8 }}
+                disabled={cancellingTask}
+                onClick={() => {
+                  void hapticTap();
+                  setConfirmCancelKind('agent');
+                }}
+                data-testid="cancel-agent-batch-btn"
+              >
+                {t('s3CancelTaskBtn')}
+              </button>
+            </div>
           </div>
           <div className="progress-track" style={{ marginTop: 8 }}>
             <div
@@ -317,23 +362,45 @@ export function StickerBoardScreen() {
                   width: 8,
                   height: 8,
                   borderRadius: '50%',
-                  background: batchCompleted ? 'var(--mint)' : 'var(--persimmon)',
+                  background: batchCancelled ? 'var(--taupe)' : batchCompleted ? 'var(--mint)' : 'var(--persimmon)',
                   boxShadow:
-                    batchCompleted
-                      ? '0 0 0 3px rgba(22, 160, 122, 0.18)'
-                      : '0 0 0 3px rgba(240, 90, 55, 0.2)',
+                    batchCancelled
+                      ? 'none'
+                      : batchCompleted
+                        ? '0 0 0 3px rgba(22, 160, 122, 0.18)'
+                        : '0 0 0 3px rgba(240, 90, 55, 0.2)',
                 }}
               />
               <span>
-                {batchCompleted
-                  ? t('s3BannerIdle', { done: batchDone, total: batchTotal })
-                  : t('s3BannerRunning', { done: batchDone, total: batchTotal })}
+                {batchCancelled
+                  ? t('s3BannerCancelled')
+                  : batchCompleted
+                    ? t('s3BannerIdle', { done: batchDone, total: batchTotal })
+                    : t('s3BannerRunning', { done: batchDone, total: batchTotal })}
               </span>
             </div>
-            <span className="safe-pill">
-              <Icon name="shield" size={10} strokeWidth={2.5} />
-              <span>{t('s3SafeRunning')}</span>
-            </span>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              {!batchCompleted ? (
+                <button
+                  type="button"
+                  className="btn btn-danger-soft btn-sm"
+                  style={{ height: 26, padding: '0 9px', fontSize: 11, borderRadius: 8 }}
+                  disabled={cancellingTask}
+                  onClick={() => {
+                    void hapticTap();
+                    setConfirmCancelKind('batch');
+                  }}
+                  data-testid="cancel-batch-btn"
+                >
+                  {t('s3CancelBatch')}
+                </button>
+              ) : batchCancelled ? null : (
+                <span className="safe-pill">
+                  <Icon name="shield" size={10} strokeWidth={2.5} />
+                  <span>{t('s3SafeRunning')}</span>
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="progress-track">
@@ -347,8 +414,9 @@ export function StickerBoardScreen() {
               { id: 'matte', label: t('s3StageMatte') },
               { id: 'qa', label: t('s3StageQa') },
             ].map((st, idx) => {
-              const cls =
-                batchCompleted || idx < activeStageIdx
+              const cls = batchCancelled
+                ? 'todo'
+                : batchCompleted || idx < activeStageIdx
                   ? 'done'
                   : idx === activeStageIdx
                     ? 'active'
@@ -785,6 +853,72 @@ export function StickerBoardScreen() {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {/* Confirm Cancel In-Progress Task Modal */}
+      {confirmCancelKind && (
+        <div
+          className="modal-backdrop center"
+          role="dialog"
+          aria-modal="true"
+          aria-label={confirmCancelKind === 'batch' ? t('s3CancelBatchTitle') : t('s3CancelAgentTitle')}
+          onClick={() => {
+            if (!cancellingTask) setConfirmCancelKind(null);
+          }}
+        >
+          <div
+            className="modal-sheet"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="confirm-cancel-task-modal"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 13,
+                  background: 'var(--danger-soft)',
+                  border: '1px solid var(--danger-ring)',
+                  color: 'var(--danger)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <Icon name="alert" size={18} />
+              </div>
+              <div style={{ fontSize: 16, fontWeight: 700 }}>
+                {confirmCancelKind === 'batch' ? t('s3CancelBatchTitle') : t('s3CancelAgentTitle')}
+              </div>
+            </div>
+            <p style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.55 }}>
+              {confirmCancelKind === 'batch' ? t('s3CancelBatchBody') : t('s3CancelAgentBody')}
+            </p>
+            <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ flex: 1 }}
+                disabled={cancellingTask}
+                onClick={() => setConfirmCancelKind(null)}
+                data-testid="keep-task-btn"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-soft"
+                style={{ flex: 1.2, fontWeight: 700 }}
+                disabled={cancellingTask}
+                onClick={() => void handleConfirmCancelTask()}
+                data-testid="confirm-cancel-task-btn"
+              >
+                <Icon name={cancellingTask ? 'spinner' : 'close'} size={15} />
+                <span>{cancellingTask ? t('s3CancellingTask') : t('s3ConfirmCancelTaskBtn')}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

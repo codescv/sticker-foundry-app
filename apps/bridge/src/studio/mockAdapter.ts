@@ -1661,8 +1661,30 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     if ((m = /^\/api\/batches\/([^/]+)\/(cancel|resume)$/.exec(pathname)) && method === 'POST') {
       const bt = batches.get(m[1]);
       if (!bt) return err(404, 'NOT_FOUND', `Batch not found: ${m[1]}`);
-      bt.state = m[2] === 'cancel' ? 'cancelled' : 'running';
+      const isCancel = m[2] === 'cancel';
+      bt.state = isCancel ? 'cancelled' : 'running';
       bt.updated_at = Date.now();
+      if (isCancel) {
+        const affectedSlots = new Set<string>();
+        for (const j of jobs.values()) {
+          if (j.batch_id === bt.id && ['waiting', 'queued', 'running', 'gated'].includes(j.state)) {
+            j.state = 'cancelled';
+            j.updated_at = bt.updated_at;
+            if (j.slot_id) affectedSlots.add(j.slot_id);
+          }
+        }
+        for (const s of slots.values()) {
+          if (
+            s.project_id === bt.project_id &&
+            (affectedSlots.has(s.id) || (affectedSlots.size === 0 && ['queued', 'running', 'awaiting_pick'].includes(s.status))) &&
+            !s.champion_id
+          ) {
+            s.status = 'draft';
+            s.updated_at = bt.updated_at;
+          }
+        }
+        pushEvent('batch.updated', bt.project_id, bt.id, { batch_id: bt.id, state: 'cancelled' });
+      }
       return ok({ batch_id: bt.id, state: bt.state });
     }
 

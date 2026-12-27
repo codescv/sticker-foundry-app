@@ -59,6 +59,7 @@ export const ALLOWLIST: readonly AllowlistEntry[] = Object.freeze([
   compile('POST', '/api/bridge/projects/:pid/assets/from-media', { surface: 'bridge', hydrationPolicy: 'all' }),
   compile('POST', '/api/bridge/agent-email', { surface: 'bridge', hydrationPolicy: 'all' }),
   compile('GET', '/api/bridge/agent-threads', { surface: 'bridge', hydrationPolicy: 'all' }),
+  compile('POST', '/api/bridge/agent-threads/cancel', { surface: 'bridge', hydrationPolicy: 'none' }),
   compile('POST', '/api/bridge/exports/:id/signed-download', { surface: 'bridge', hydrationPolicy: 'none' }),
 
   // ── Global / Projects ──

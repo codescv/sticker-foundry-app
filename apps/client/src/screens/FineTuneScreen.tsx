@@ -4,6 +4,8 @@ import { Icon } from '../components/Icons';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import {
+  isBatchCompleted,
+  isBoardBatch,
   resolveBoardSlotStatus,
   resolveGifPreviewUrl,
   resolveSlotProgressPct,
@@ -49,6 +51,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
 
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const slots = useStudioStore((s) => s.slots);
+  const batches = useStudioStore((s) => s.batches);
   const threads = useStudioStore((s) => s.threads);
   const refreshProjectData = useStudioStore((s) => s.refreshProjectData);
   const refreshSlotsOnly = useStudioStore((s) => s.refreshSlotsOnly);
@@ -72,6 +75,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
   const [showGuides, setShowGuides] = useState(true);
   const [saving, setSaving] = useState(false);
   const [startingGen, setStartingGen] = useState(false);
+  const [cancellingGen, setCancellingGen] = useState(false);
   const saveLockRef = useRef(false);
   const [forkedCandidate, setForkedCandidate] = useState<{ id: string; seq: number } | null>(null);
 
@@ -137,6 +141,40 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
       showToast(errorText(err, t), 'danger');
     } finally {
       setStartingGen(false);
+    }
+  };
+
+  const handleCancelSingleSlot = async () => {
+    if (!activeProjectId || !slot || cancellingGen) return;
+    setCancellingGen(true);
+    try {
+      const api = getRuntime().api;
+      let didCancel = false;
+      if (slot.active_job?.id) {
+        await api.cancelJob(slot.active_job.id);
+        didCancel = true;
+      }
+      if (hasPendingAgentThread) {
+        await api.cancelAgentThreads({
+          project_id: activeProjectId,
+          scope: 'slot',
+          slot_ids: [slot.id],
+        });
+        didCancel = true;
+      }
+      if (!didCancel) {
+        const activeBatch = batches.find((b) => isBoardBatch(b) && !isBatchCompleted(b));
+        if (activeBatch) {
+          await api.cancelBatch(activeBatch.id);
+        }
+      }
+      void hapticSuccess();
+      showToast(t('s4CancelGenDone'), 'mint');
+      await refreshProjectData(activeProjectId);
+    } catch (err) {
+      showToast(errorText(err, t), 'danger');
+    } finally {
+      setCancellingGen(false);
     }
   };
 
@@ -647,6 +685,17 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
                   <div style={{ fontSize: 12, color: 'var(--taupe)', maxWidth: 260, lineHeight: 1.5 }}>
                     {t('s4GeneratingDesc')}
                   </div>
+                  <button
+                    type="button"
+                    className="btn btn-danger-soft btn-sm"
+                    style={{ marginTop: 4 }}
+                    disabled={cancellingGen}
+                    onClick={() => void handleCancelSingleSlot()}
+                    data-testid="finetune-cancel-gen-btn"
+                  >
+                    <Icon name={cancellingGen ? 'spinner' : 'close'} size={13} />
+                    <span>{cancellingGen ? t('s3CancellingTask') : t('s4CancelGenBtn')}</span>
+                  </button>
                 </>
               ) : (
                 <>

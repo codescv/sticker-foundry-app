@@ -254,6 +254,26 @@ test('Full Neon flow: Pairing -> Character (AI Think/Modify/Regen) -> Ideas (Mod
   // 4. Screen 03 Sticker Board (Clean Cards: no external Fine-Tune/Comment buttons; tap card -> large GIF + Comment)
   await expect(page.getByTestId('screen-board')).toBeVisible();
   await expect(page.getByTestId('agent-batch-banner')).toBeVisible();
+
+  // Cancel both the pending Agent batch banner and the seeded running Studio batch banner via confirmation modal
+  await page.getByTestId('cancel-agent-batch-btn').click();
+  await expect(page.getByTestId('confirm-cancel-task-modal')).toBeVisible();
+  await page.getByTestId('keep-task-btn').click();
+  await expect(page.getByTestId('confirm-cancel-task-modal')).toBeHidden();
+  await expect(page.getByTestId('agent-batch-banner')).toBeVisible();
+
+  await page.getByTestId('cancel-agent-batch-btn').click();
+  await page.getByTestId('confirm-cancel-task-btn').click();
+  await expect(page.getByTestId('confirm-cancel-task-modal')).toBeHidden();
+  await expect(page.getByTestId('agent-batch-banner')).toHaveCount(0);
+
+  if (await page.getByTestId('cancel-batch-btn').isVisible().catch(() => false)) {
+    await page.getByTestId('cancel-batch-btn').click();
+    await expect(page.getByTestId('confirm-cancel-task-modal')).toBeVisible();
+    await page.getByTestId('confirm-cancel-task-btn').click();
+    await expect(page.getByTestId('confirm-cancel-task-modal')).toBeHidden();
+    await expect(page.getByTestId('cancel-batch-btn')).toHaveCount(0);
+  }
   // Verify QA defect codes are localized and keyframe banner is absent
   await expect(page.getByTestId('screen-board')).not.toContainText('white_rim');
   await expect(page.getByTestId('accept-top-banner')).toHaveCount(0);

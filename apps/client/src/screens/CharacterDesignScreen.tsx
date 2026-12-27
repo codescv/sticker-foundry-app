@@ -132,6 +132,7 @@ export function CharacterDesignScreen() {
   const [thinkOptions, setThinkOptions] = useState<NormalizedThinkOption[]>([]);
   const [thinkModalOpen, setThinkModalOpen] = useState(false);
   const [submittingMode, setSubmittingMode] = useState<'modify' | 'regenerate' | null>(null);
+  const [cancellingMasterTask, setCancellingMasterTask] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [locking, setLocking] = useState(false);
   const [pressingRefId, setPressingRefId] = useState<string | null>(null);
@@ -299,7 +300,7 @@ export function CharacterDesignScreen() {
   const activeRunSummary = activeRun ? summarizeRun(activeRun) : null;
 
   const masterThreads = useMemo(
-    () => threads.filter((th) => th.scope === 'master'),
+    () => threads.filter((th) => th.scope === 'master' && th.status !== 'cancelled'),
     [threads],
   );
   const pendingMasterThreads = masterThreads.filter((th) => th.status === 'pending');
@@ -331,6 +332,27 @@ export function CharacterDesignScreen() {
     if (masterNoticeKey) dismissNotice(masterNoticeKey);
     if (activeProjectId && activeRun && !activeRunSummary?.active) {
       void getRuntime().api.dismissMasterRun(activeProjectId, activeRun.id).catch(() => undefined);
+    }
+  };
+
+  const handleCancelMasterTask = async () => {
+    if (!activeProjectId || cancellingMasterTask) return;
+    setCancellingMasterTask(true);
+    try {
+      const api = getRuntime().api;
+      if (activeRunSummary?.active && activeRun?.batch_id) {
+        await api.cancelBatch(activeRun.batch_id);
+      }
+      if (pendingMasterThreads.length > 0) {
+        await api.cancelAgentThreads({ project_id: activeProjectId, scope: 'master' });
+      }
+      void hapticSuccess();
+      showToast(t('s1CancelTaskDone'), 'mint');
+      await refreshMasterOnly(activeProjectId);
+    } catch (err) {
+      showToast(errorText(err, t), 'danger');
+    } finally {
+      setCancellingMasterTask(false);
     }
   };
 
@@ -785,13 +807,30 @@ export function CharacterDesignScreen() {
               />
               <span>{t('s1ProgressTitle')}</span>
             </div>
-            {activeRunSummary && (
-              <span className={activeRunSummary.active ? 'warn-pill' : 'safe-pill'}>
-                {activeRunSummary.active
-                  ? t('s1ProgressRunning', { done: activeRunSummary.done, total: activeRunSummary.total })
-                  : t('s1ProgressDone', { done: activeRunSummary.done, total: activeRunSummary.total })}
-              </span>
-            )}
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              {activeRunSummary && (
+                <span className={activeRunSummary.active ? 'warn-pill' : 'safe-pill'}>
+                  {activeRunSummary.active
+                    ? t('s1ProgressRunning', { done: activeRunSummary.done, total: activeRunSummary.total })
+                    : t('s1ProgressDone', { done: activeRunSummary.done, total: activeRunSummary.total })}
+                </span>
+              )}
+              {isStatusRunning && !submittingMode && (
+                <button
+                  type="button"
+                  className="btn btn-danger-soft btn-sm"
+                  style={{ height: 26, padding: '0 8px', fontSize: 11, borderRadius: 8 }}
+                  disabled={cancellingMasterTask}
+                  onClick={() => {
+                    void hapticTap();
+                    void handleCancelMasterTask();
+                  }}
+                  data-testid="cancel-master-task-btn"
+                >
+                  {cancellingMasterTask ? t('s3CancellingTask') : t('s3CancelTaskBtn')}
+                </button>
+              )}
+            </div>
           </div>
 
           {(activeRunSummary || submittingMode) && (
