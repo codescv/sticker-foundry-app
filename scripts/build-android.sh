@@ -102,9 +102,9 @@ if [[ ! -f "$PROPS" ]]; then
   log "Keystore created. Back up apps/client/android/$KEYSTORE_NAME and keystore.properties privately."
 fi
 
-# 3. Build web client & pre-sync leak check.
+# 3. Build web client (and workspace dependencies like @sticker-foundry/protocol) & pre-sync leak check.
 log "Building web client"
-(cd "$ROOT" && pnpm --filter @sticker-foundry/client build)
+(cd "$ROOT" && pnpm --filter @sticker-foundry/client... build)
 
 log "Running pre-sync check-terms.mjs"
 (cd "$ROOT" && node "$ROOT/scripts/check-terms.mjs")

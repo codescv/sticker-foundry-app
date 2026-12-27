@@ -289,7 +289,7 @@ public class StickerFoundryFileExportPlugin extends Plugin {
             JSObject ret = new JSObject();
             ret.put("ok", false);
             ret.put("cancelled", true);
-            ret.put("mode", "save");
+            ret.put("mode", "cancelled");
             ret.put("fileName", pending.fileName);
             call.resolve(ret);
             return;
