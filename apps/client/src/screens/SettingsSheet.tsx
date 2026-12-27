@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LOCALE_LABELS, SUPPORTED_LOCALES } from '../i18n';
+import { errorText } from '../i18n/errors';
 import { isValidEmail } from '../native/feedback';
 import { isNative } from '../native/platform';
 import { resetOtaToBundled, syncOtaInBackground } from '../native/ota';
@@ -62,7 +63,7 @@ export function SettingsSheet() {
       });
       await bootstrap();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     }
   };
 
@@ -77,7 +78,7 @@ export function SettingsSheet() {
       } else if (res.status === 'up_to_date') {
         showToast(t('settingsOtaUpToDate'), 'ink');
       } else if (res.error) {
-        showToast(res.error, 'amber');
+        showToast(t('errGeneric'), 'amber');
       }
     } finally {
       setOtaBusy(false);

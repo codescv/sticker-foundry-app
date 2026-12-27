@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icons';
+import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import { loadCachedImage } from '../net/blobCache';
 import {
@@ -66,6 +67,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
   const [playing, setPlaying] = useState(true);
   const [currentFrame, setCurrentFrame] = useState(0);
   const [saving, setSaving] = useState(false);
+  const saveLockRef = useRef(false);
   const [forkedCandidate, setForkedCandidate] = useState<{ id: string; seq: number } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -477,14 +479,15 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
   const is240Fallback = Boolean(atlas?.px === 240 || atlas?.meta?.w === 240);
 
   const handleSaveFork = async () => {
-    if (!resolvedCandidateId || saving) return;
+    if (!resolvedCandidateId || saving || saveLockRef.current) return;
     if (patchOps.length === 0) {
       showToast(t('s4NoChanges'), 'ink');
       return;
     }
+    saveLockRef.current = true;
     setSaving(true);
     try {
-      const payload = buildForkPayload(baseRecipe, draft, `Fine-Tune v${nextSeq}`);
+      const payload = buildForkPayload(baseRecipe, draft, t('s4ForkLabel', { seq: nextSeq }));
       const res = await getRuntime().api.forkCandidate(resolvedCandidateId, payload);
       void hapticSuccess();
       setForkedCandidate({ id: res.candidate_id, seq: res.seq ?? nextSeq });
@@ -501,8 +504,9 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
       });
       await refreshProjectData();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
+      saveLockRef.current = false;
       setSaving(false);
     }
   };

@@ -59,6 +59,8 @@ test('Full 6-screen Neon flow: Pairing -> Character -> Ideas -> Board -> Fine-Tu
   // 4. Screen 03 Sticker Board
   await page.getByTestId('tab-board').click();
   await expect(page.getByTestId('screen-board')).toBeVisible();
+  // Verify QA defect codes are localized (never raw snake_case like "white_rim")
+  await expect(page.getByTestId('screen-board')).not.toContainText('white_rim');
 
   // Optional screenshot capture if SF_E2E_SCREENSHOT env is provided
   if (process.env.SF_E2E_SCREENSHOT) {

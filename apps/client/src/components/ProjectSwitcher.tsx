@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { errorText } from '../i18n/errors';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
 import { useT, useUiStore } from '../store/uiStore';
@@ -33,7 +34,7 @@ export function ProjectSwitcher() {
       }
       setOpen(false);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
       setCreating(false);
     }

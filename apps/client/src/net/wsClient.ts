@@ -274,7 +274,20 @@ export class RelayWsClient {
         return;
       }
 
-      if (ev.code === WS_CLOSE.UNAUTHORIZED || ev.code === WS_CLOSE.REVOKED) {
+      // Slow-network handshake timeout (e.g. relay closes 4401 with reason "auth timeout" / "auth_timeout")
+      // must reconnect instead of falsely wiping a valid paired token.
+      const reasonLower = String(ev.reason ?? '').toLowerCase();
+      if (ev.code === WS_CLOSE.UNAUTHORIZED && reasonLower.includes('timeout')) {
+        this.callbacks.onStateChange('engine_offline');
+        this.scheduleReconnect();
+        return;
+      }
+
+      if (
+        ev.code === WS_CLOSE.UNAUTHORIZED ||
+        ev.code === WS_CLOSE.FORBIDDEN ||
+        ev.code === WS_CLOSE.REVOKED
+      ) {
         this.callbacks.onStateChange('revoked');
         this.callbacks.onTokenRevoked(ev.code === WS_CLOSE.REVOKED ? 'revoked' : 'expired');
         return;

@@ -73,7 +73,7 @@ describe('Web secureStore, preferences, native wrappers, and WS 4453 resilience'
       onopen: (() => void) | null = null;
       onmessage: ((ev: { data: string }) => void) | null = null;
       onerror: (() => void) | null = null;
-      onclose: ((ev: { code: number }) => void) | null = null;
+      onclose: ((ev: { code: number; reason?: string }) => void) | null = null;
       sent: string[] = [];
       constructor(public url: string) {
         instances.push(this);
@@ -114,9 +114,15 @@ describe('Web secureStore, preferences, native wrappers, and WS 4453 resilience'
       expect(onStateChange).toHaveBeenCalledWith('engine_offline');
       expect(onTokenRevoked).not.toHaveBeenCalled();
 
-      // Simulate 4410 revoked
+      // Simulate slow-network 4401 auth timeout -> MUST reconnect, NEVER wipe paired token
       client.connect('https://relay.example.com', 'sfdt1.abc.def', 0);
-      instances[1].onclose?.({ code: WS_CLOSE.REVOKED });
+      instances[1].onclose?.({ code: WS_CLOSE.UNAUTHORIZED, reason: 'auth timeout' });
+      expect(onStateChange).toHaveBeenCalledWith('engine_offline');
+      expect(onTokenRevoked).not.toHaveBeenCalled();
+
+      // Simulate explicit 4410 revoked -> wipes token
+      client.connect('https://relay.example.com', 'sfdt1.abc.def', 0);
+      instances[2].onclose?.({ code: WS_CLOSE.REVOKED, reason: 'revoked' });
       expect(onTokenRevoked).toHaveBeenCalledWith('revoked');
 
       client.disconnect();

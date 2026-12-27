@@ -1,9 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFECT_CHIPS, REFINE_CHIPS } from '@sticker-foundry/protocol';
 import { describe, expect, it } from 'vitest';
-import { DICTS, SUPPORTED_LOCALES, translate } from '../src/i18n';
+import { DICTS, SUPPORTED_LOCALES, translate, type I18nKey } from '../src/i18n';
+import { formatChipLabel, getChipI18nKey } from '../src/i18n/chips';
+import { errorText } from '../src/i18n/errors';
 import { zhCN } from '../src/i18n/locales/zh-CN';
+import { ApiError } from '../src/net/api';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,7 +29,7 @@ function collectSourceFiles(dir: string): string[] {
   return out;
 }
 
-describe('i18n parity & zero-emoji UI invariant', () => {
+describe('i18n parity, protocol chip coverage, localized errors & zero-emoji invariant', () => {
   it('enforces 100% key parity across zh-CN, en, and ja', () => {
     const baseKeys = Object.keys(zhCN).sort();
     for (const loc of SUPPORTED_LOCALES) {
@@ -35,6 +39,48 @@ describe('i18n parity & zero-emoji UI invariant', () => {
         const val = dict[key as keyof typeof zhCN];
         expect(typeof val).toBe('string');
         expect(val.trim().length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('localizes 100% of DEFECT_CHIPS and REFINE_CHIPS across all 3 locales and falls back cleanly', () => {
+    const allCodes = [...DEFECT_CHIPS, ...REFINE_CHIPS];
+    for (const loc of SUPPORTED_LOCALES) {
+      const t = (key: I18nKey, vars?: Record<string, string | number>) => translate(loc, key, vars);
+      for (const code of allCodes) {
+        const key = getChipI18nKey(code);
+        expect(key, `missing chip i18n key for ${code}`).not.toBeNull();
+        const label = formatChipLabel(code, t);
+        expect(label.trim().length).toBeGreaterThan(0);
+        expect(label).not.toBe(code);
+      }
+      // Unknown raw codes never leak raw snake_case strings
+      expect(formatChipLabel('unknown_internal_code', t)).toBe(t('s3QaWarn'));
+      expect(formatChipLabel(undefined, t)).toBe(t('s3QaWarn'));
+    }
+  });
+
+  it('maps ApiError codes/statuses and generic errors to localized strings (never raw English or loading)', () => {
+    const cases: Array<[unknown, I18nKey]> = [
+      [new ApiError(503, 'ENGINE_OFFLINE', 'Host offline raw'), 'errEngineOffline'],
+      [new ApiError(429, 'RATE_LIMITED', 'Rate limited raw'), 'errRateLimited'],
+      [new ApiError(429, 'CAP_EXCEEDED', 'Bridge hourly paid-call cap exceeded'), 'errCapExceeded'],
+      [new ApiError(413, 'TOO_LARGE', 'Payload too large'), 'errTooLarge'],
+      [new ApiError(415, 'UNSUPPORTED_MEDIA', 'Bad mime'), 'errUnsupportedMedia'],
+      [new ApiError(404, 'NOT_FOUND', 'Route not allowlisted'), 'errNotFound'],
+      [new ApiError(400, 'INVALID_PATCH_OP', 'Disallowed pointer'), 'errBadRequest'],
+      [new ApiError(429, 'BUSY', 'Busy'), 'errBusy'],
+      [new ApiError(504, 'RPC_TIMEOUT', 'Host bridge RPC timed out'), 'errTimeout'],
+      [new ApiError(401, 'UNAUTHORIZED', 'Unauthorized'), 'errUnauthorized'],
+      [new Error('Random raw english exception'), 'errGeneric'],
+      ['non-error', 'errGeneric'],
+    ];
+    for (const loc of SUPPORTED_LOCALES) {
+      const t = (key: I18nKey, vars?: Record<string, string | number>) => translate(loc, key, vars);
+      for (const [err, expectedKey] of cases) {
+        const resolved = errorText(err, t);
+        expect(resolved).toBe(t(expectedKey));
+        expect(resolved).not.toBe(t('loading'));
       }
     }
   });

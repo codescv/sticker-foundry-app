@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
+import { errorText } from '../i18n/errors';
 import { downloadAndExportZip, type ExportMode } from '../native/fileExport';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import type { AlbumArtItem } from '../net/types';
@@ -36,6 +37,7 @@ export function ExportZipScreen() {
   const refreshProjectData = useStudioStore((s) => s.refreshProjectData);
 
   const [exportingMode, setExportingMode] = useState<ExportMode | null>(null);
+  const exportLockRef = useRef(false);
   const [renderingRole, setRenderingRole] = useState<string | null>(null);
 
   const activeAlbum = albums.find((a) => a.id === activeAlbumId) ?? albums[0] ?? null;
@@ -100,7 +102,7 @@ export function ExportZipScreen() {
       await getRuntime().api.splitAlbums(activeProjectId);
       await refreshProjectData(activeProjectId);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     }
   };
 
@@ -113,14 +115,15 @@ export function ExportZipScreen() {
       showToast(t('s6ArtRerendered'), 'mint');
       await refreshAlbumData(activeAlbum.id);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
       setRenderingRole(null);
     }
   };
 
   const handleExportZip = async (mode: ExportMode) => {
-    if (!activeAlbum || exportingMode) return;
+    if (!activeAlbum || exportingMode || exportLockRef.current) return;
+    exportLockRef.current = true;
     setExportingMode(mode);
     try {
       const api = getRuntime().api;
@@ -148,8 +151,9 @@ export function ExportZipScreen() {
         showToast(t('s6ExportReadyToast'), 'mint');
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
+      exportLockRef.current = false;
       setExportingMode(null);
     }
   };

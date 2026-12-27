@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
+import { errorText } from '../i18n/errors';
 import { pickImages } from '../native/camera';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import { uploadReferencePhotoToProject } from '../net/mediaUpload';
@@ -91,7 +92,7 @@ export function CharacterDesignScreen() {
       showToast(t('s1RefUploaded'), 'mint');
       await refreshProjectData(activeProjectId);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
       setUploading(false);
     }
@@ -119,7 +120,7 @@ export function CharacterDesignScreen() {
       void hapticSuccess();
       await refreshProjectData(activeProjectId);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
       setGenerating(false);
     }
@@ -134,7 +135,7 @@ export function CharacterDesignScreen() {
       showToast(t('s1MasterLockedToast'), 'mint');
       await refreshProjectData(activeProjectId ?? undefined);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
       setLocking(false);
     }

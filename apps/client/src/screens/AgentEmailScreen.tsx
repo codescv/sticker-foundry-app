@@ -1,7 +1,9 @@
 import { DEFECT_CHIPS, REFINE_CHIPS, type IntentTag } from '@sticker-foundry/protocol';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
+import { formatChipLabel } from '../i18n/chips';
+import { errorText } from '../i18n/errors';
 import { pickImages } from '../native/camera';
 import { isValidEmail, launchOfflineFeedbackEmail } from '../native/feedback';
 import { hapticSuccess, hapticTap } from '../native/haptics';
@@ -75,6 +77,7 @@ export function AgentEmailScreen({
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [uploadingAtt, setUploadingAtt] = useState(false);
   const [sending, setSending] = useState(false);
+  const sendLockRef = useRef(false);
 
   const rawDefects = [
     ...(slot?.qa_issues ?? []),
@@ -107,7 +110,7 @@ export function AgentEmailScreen({
       setAttachmentObj(uploaded.object);
       setAttachmentFile(file);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
       setUploadingAtt(false);
     }
@@ -149,12 +152,13 @@ export function AgentEmailScreen({
   };
 
   const handleSendViaBridge = async () => {
-    if (!activeProjectId || sending) return;
+    if (!activeProjectId || sending || sendLockRef.current) return;
     if (!note.trim() && selectedIntents.length === 0) {
       showToast(t('s5NeedNoteOrChip'), 'amber');
       return;
     }
 
+    sendLockRef.current = true;
     setSending(true);
     try {
       await getRuntime().api.sendAgentEmail({
@@ -180,9 +184,10 @@ export function AgentEmailScreen({
         const body = err.body as { fallback_payload?: { subject?: string; body?: string } } | undefined;
         await handleOfflineSend(body?.fallback_payload?.subject, body?.fallback_payload?.body);
       } else {
-        showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+        showToast(errorText(err, t), 'danger');
       }
     } finally {
+      sendLockRef.current = false;
       setSending(false);
     }
   };
@@ -253,7 +258,7 @@ export function AgentEmailScreen({
               {defects.map((defect) => (
                 <span key={defect} className="warn-pill">
                   <Icon name="alert" size={10} />
-                  <span>{defect}</span>
+                  <span>{formatChipLabel(defect, t)}</span>
                 </span>
               ))}
             </div>

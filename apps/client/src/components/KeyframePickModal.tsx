@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { errorText } from '../i18n/errors';
 import type { SlotCandidate } from '../net/types';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
@@ -61,7 +62,7 @@ export function KeyframePickModal({ slotId, candidateId }: KeyframePickModalProp
       await refreshProjectData();
       popSubScreen();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
       setSubmitting(false);
     }

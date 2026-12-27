@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AtlasPlayer } from '../components/AtlasPlayer';
 import { Icon } from '../components/Icons';
+import { errorText } from '../i18n/errors';
 import { hapticSuccess } from '../native/haptics';
 import type { AtlasResponse, SlotCandidate } from '../net/types';
 import { getRuntime } from '../store/runtime';
@@ -27,6 +28,7 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
   const [rightAtlas, setRightAtlas] = useState<AtlasResponse | null>(null);
   const [playing, setPlaying] = useState(true);
   const [busy, setBusy] = useState(false);
+  const actionLockRef = useRef(false);
   const [syncEpoch] = useState(() => performance.now());
 
   useEffect(() => {
@@ -80,7 +82,8 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
   }, [leftCand?.id, rightCand?.id]);
 
   const handleAdopt = async (winner: SlotCandidate, loser?: SlotCandidate | null) => {
-    if (busy) return;
+    if (busy || actionLockRef.current) return;
+    actionLockRef.current = true;
     setBusy(true);
     try {
       const api = getRuntime().api;
@@ -124,22 +127,25 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
       });
       popSubScreen();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
+      actionLockRef.current = false;
       setBusy(false);
     }
   };
 
   const handleReject = async (cand: SlotCandidate) => {
-    if (busy) return;
+    if (busy || actionLockRef.current) return;
+    actionLockRef.current = true;
     setBusy(true);
     try {
       await getRuntime().api.rejectCandidate(cand.id);
       await refreshProjectData();
       popSubScreen();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
+      actionLockRef.current = false;
       setBusy(false);
     }
   };

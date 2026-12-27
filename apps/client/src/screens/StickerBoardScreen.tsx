@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
+import { formatChipLabel } from '../i18n/chips';
+import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import type { StickerSlot } from '../net/types';
 import { getRuntime } from '../store/runtime';
@@ -110,7 +112,7 @@ export function StickerBoardScreen() {
       showToast(t('s3AcceptTopDone'), 'mint');
       await refreshProjectData(activeProjectId ?? undefined);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
       setAcceptingTop(false);
     }
@@ -123,7 +125,7 @@ export function StickerBoardScreen() {
       showToast(t('s3QuickFixBtn'), 'mint');
       await refreshProjectData(activeProjectId);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     }
   };
 
@@ -366,7 +368,7 @@ export function StickerBoardScreen() {
                   {st === 'warn' && (
                     <span className="qa-pill warn">
                       <Icon name="alert" size={9} strokeWidth={2.6} />
-                      <span>{firstQaIssue || t('s3QaWarn')}</span>
+                      <span>{formatChipLabel(firstQaIssue, t)}</span>
                     </span>
                   )}
                   {st === 'awaiting_pick' && (

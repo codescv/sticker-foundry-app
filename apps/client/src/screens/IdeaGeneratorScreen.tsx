@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../components/Icons';
+import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
@@ -70,7 +71,7 @@ export function IdeaGeneratorScreen() {
       void hapticSuccess();
       await refreshProjectData(activeProjectId);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
       setIdeating(false);
     }
@@ -91,7 +92,7 @@ export function IdeaGeneratorScreen() {
         setEditAction(created.concept?.motion || created.action || '');
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     }
   };
 
@@ -104,7 +105,7 @@ export function IdeaGeneratorScreen() {
       setEditingSlotId(null);
       await refreshProjectData(activeProjectId ?? undefined);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     }
   };
 
@@ -113,7 +114,7 @@ export function IdeaGeneratorScreen() {
       await getRuntime().api.deleteSlot(slotId);
       await refreshProjectData(activeProjectId ?? undefined);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     }
   };
 
@@ -128,7 +129,7 @@ export function IdeaGeneratorScreen() {
       await getRuntime().api.reorderSlots(activeProjectId, ids);
       await refreshProjectData(activeProjectId);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     }
   };
 
@@ -141,7 +142,7 @@ export function IdeaGeneratorScreen() {
       await refreshProjectData(activeProjectId);
       setTab('board');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('loading'), 'danger');
+      showToast(errorText(err, t), 'danger');
     } finally {
       setStartingBatch(false);
     }
