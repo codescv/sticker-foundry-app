@@ -28,6 +28,25 @@ function canonicalArtRole(role: string): 'banner' | 'cover' | 'icon' | 'reward_g
 
 interface MockRecipe {
   route: 'i2v' | 'puppet';
+  character?: {
+    master_sha?: string;
+    epoch?: number;
+  };
+  keyframes?: {
+    start_desc?: string;
+    end_edit?: string;
+  };
+  video?: {
+    motion?: string;
+  };
+  frames?: {
+    mode?: string;
+    fwd_idxs?: number[];
+    hold_idxs?: number[];
+    custom_seq?: number[] | null;
+    out_fps?: number;
+    start_at_end?: boolean;
+  };
   layout: {
     extra_scale: number;
     offset_480: [number, number];
@@ -47,6 +66,7 @@ interface MockCandidate {
   slot_id: string;
   seq: number;
   label: string;
+  master_epoch?: number;
   status: 'ready' | 'building' | 'awaiting_pick' | 'failed' | 'rejected';
   qa_verdict: 'pass' | 'warn' | 'fail';
   effective_qa_verdict: 'pass' | 'warn' | 'fail';
@@ -57,6 +77,8 @@ interface MockCandidate {
   pk_losses: number;
   batch_id: string | null;
   recipe: MockRecipe;
+  kfStartSha?: string;
+  kfEndSha?: string;
   thumbSha: string;
   gif240Sha: string;
   gif480Sha: string;
@@ -628,13 +650,14 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     updated_at: now - 70_000,
   });
 
-  // Candidates: slot_01 has v1 (champion) + v2 (challenger ready for Version PK!)
+  // Candidates: slot_01 has v1 (champion, epoch 1 before locked master epoch 2) + v2 (challenger ready for Version PK!)
   candidates.set('cand_01_v1', {
     id: 'cand_01_v1',
     project_id: projectId,
     slot_id: 'slot_01',
     seq: 1,
     label: 'v1 initial',
+    master_epoch: 1,
     status: 'ready',
     qa_verdict: 'pass',
     effective_qa_verdict: 'pass',
@@ -644,7 +667,18 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     pk_wins: 0,
     pk_losses: 0,
     batch_id: 'batch_01',
-    recipe: defaultRecipe('收到'),
+    recipe: {
+      ...defaultRecipe('收到'),
+      character: { epoch: 1, master_sha: fx.masterAltA.sha256 },
+      keyframes: {
+        start_desc: 'Adopted salute start pose with right paw raised to brow',
+        end_edit: 'Tilt head slightly and flash bright nod while holding salute',
+      },
+      video: { motion: 'Crisp cheerful salute bounce with ears bobbing twice' },
+      frames: { mode: 'ping_pong', fwd_idxs: [2, 5, 8, 11], out_fps: 10 },
+    },
+    kfStartSha: fx.keyframeOptionA.sha256,
+    kfEndSha: fx.keyframeOptionB.sha256,
     thumbSha: fx.stickerPass.sha256,
     gif240Sha: fx.stickerPass.sha256,
     gif480Sha: fx.stickerPass.sha256,
@@ -865,6 +899,8 @@ export function createMockStudioAdapter(): MockStudioAdapter {
     slot_id: c.slot_id,
     seq: c.seq,
     label: c.label,
+    route: c.recipe.route,
+    master_epoch: c.master_epoch ?? 1,
     status: c.status,
     qa_verdict: c.qa_verdict,
     effective_qa_verdict: c.effective_qa_verdict,
@@ -885,6 +921,13 @@ export function createMockStudioAdapter(): MockStudioAdapter {
           })),
         }
       : null,
+    media: {
+      kf_start: c.kfStartSha ? { kind: 'kf_start', sha256: c.kfStartSha, mime: 'image/png' } : null,
+      kf_end: c.kfEndSha ? { kind: 'kf_end', sha256: c.kfEndSha, mime: 'image/png' } : null,
+      video: null,
+      gif240: { kind: 'gif240', sha256: c.gif240Sha, mime: 'image/gif' },
+      gif480: { kind: 'gif480', sha256: c.gif480Sha, mime: 'image/gif' },
+    },
     gif240_url: mediaUrl(c.project_id, c.gif240Sha, 'gif240'),
     gif480_url: mediaUrl(c.project_id, c.gif480Sha, 'gif480'),
     thumb_url: mediaUrl(c.project_id, c.thumbSha, 'thumb240'),

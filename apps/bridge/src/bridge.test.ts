@@ -1211,6 +1211,18 @@ echo "---END---" >> "${logPath}"
     expect(genLog).toContain('fwd_idxs');
     expect(genLog).toContain('Cozy Wave');
     expect(genLog).toContain('[TEXTLESS]');
+    // Existing adopted champion from an earlier master epoch activates Master-Update Motion Lock
+    // with champion version metadata, CAS asset paths, and locked motion/frame recipe, while fresh slots stay unlocked.
+    expect(genLog).toContain('MOTION LOCK ACTIVE');
+    expect(genLog).toContain('Master-Update Action & Motion Lock');
+    expect(genLog).toContain('master_updated=yes — LOCK ACTION TO v1');
+    expect(genLog).toContain('adopted_champion: v1 | id=cand_01_v1');
+    expect(genLog).toContain('champion_assets: kf_start=`projects/');
+    expect(genLog).toContain('champion_motion_lock.start_desc: Adopted salute start pose with right paw raised to brow');
+    expect(genLog).toContain('champion_motion_lock.motion: Crisp cheerful salute bounce with ears bobbing twice');
+    expect(genLog).toContain('champion_motion_lock.frames:');
+    expect(genLog).toContain(`\`${freshSlotId}\``);
+    expect(genLog).toContain('existing_champion=no');
     const pendingForFresh = threads
       .listPending()
       .filter((t) => t.scope === 'slot' && t.slot_id === freshSlotId);

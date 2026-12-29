@@ -295,6 +295,134 @@ export class EmailSender {
 
         const cleanLine = (val: unknown, max = 600): string =>
           String(val ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, max);
+        const extForMedia = (key: string, mimeRaw: unknown): string => {
+          const mime = String(mimeRaw ?? '').toLowerCase();
+          if (mime === 'video/mp4') return 'mp4';
+          if (mime === 'image/gif') return 'gif';
+          if (mime === 'image/jpeg') return 'jpg';
+          if (mime === 'image/webp') return 'webp';
+          if (mime === 'image/png') return 'png';
+          if (key === 'video') return 'mp4';
+          if (key === 'gif480' || key === 'gif240') return 'gif';
+          return 'png';
+        };
+        const casRelForAsset = (key: string, assetObj: unknown): string | null => {
+          if (!assetObj || typeof assetObj !== 'object') return null;
+          const rec = assetObj as Record<string, unknown>;
+          const sha = cleanLine(rec.sha256, 80);
+          if (!/^[0-9a-f]{64}$/i.test(sha)) return null;
+          const ext = extForMedia(key, rec.mime);
+          return `projects/${req.project_id}/blobs/${sha.slice(0, 2)}/${sha}.${ext}`;
+        };
+
+        const lockedEpochRaw = Number(lockedMaster.epoch ?? 0);
+        const lockedEpoch = Number.isFinite(lockedEpochRaw) ? lockedEpochRaw : 0;
+        const lockedSha = cleanLine(lockedMaster.sha256 ?? lockedMaster.asset_sha256 ?? '', 80);
+
+        interface SlotChampionMeta {
+          slot: Record<string, unknown>;
+          hasChamp: boolean;
+          champ: Record<string, unknown> | null;
+          champId: string;
+          champSeq: number | null;
+          champLabel: string;
+          champRoute: string;
+          champEpoch: number | null;
+          masterUpdated: boolean;
+          champAssets: Array<{ key: string; relPath: string }>;
+          champMotionLock: {
+            start_desc?: string;
+            end_edit?: string;
+            motion?: string;
+            frames?: Record<string, unknown>;
+          } | null;
+        }
+
+        const slotMetas: SlotChampionMeta[] = selectedSlots.map((s) => {
+          const champ = s.champion && typeof s.champion === 'object' ? (s.champion as Record<string, unknown>) : null;
+          const hasChamp = Boolean(s.champion_id || s.champion_candidate_id || champ);
+          const champId = cleanLine(champ?.id ?? s.champion_id ?? s.champion_candidate_id ?? '', 64);
+          const champSeq = typeof champ?.seq === 'number' && Number.isFinite(champ.seq) ? champ.seq : null;
+          const champLabel = cleanLine(champ?.label ?? '', 80);
+          const champRoute = cleanLine(champ?.route ?? (champ?.recipe as Record<string, unknown> | undefined)?.route ?? '', 24);
+          const champRecipe =
+            champ?.recipe && typeof champ.recipe === 'object' ? (champ.recipe as Record<string, unknown>) : null;
+          const champChar =
+            champRecipe?.character && typeof champRecipe.character === 'object'
+              ? (champRecipe.character as Record<string, unknown>)
+              : null;
+          const champEpochRaw = champ?.master_epoch ?? champChar?.epoch;
+          const champEpoch =
+            typeof champEpochRaw === 'number' && Number.isFinite(champEpochRaw) ? champEpochRaw : null;
+          const champMasterSha = cleanLine(champChar?.master_sha ?? '', 80);
+          const masterUpdated = Boolean(
+            hasChamp &&
+              ((lockedEpoch > 0 && champEpoch !== null && champEpoch > 0 && lockedEpoch > champEpoch) ||
+                (lockedSha && champMasterSha && lockedSha !== champMasterSha)),
+          );
+
+          const champAssets: Array<{ key: string; relPath: string }> = [];
+          const mediaObj =
+            champ?.media && typeof champ.media === 'object' ? (champ.media as Record<string, unknown>) : null;
+          if (mediaObj) {
+            for (const key of ['kf_start', 'kf_end', 'video', 'gif480', 'gif240']) {
+              const relPath = casRelForAsset(key, mediaObj[key]);
+              if (relPath) champAssets.push({ key, relPath });
+            }
+          }
+
+          let champMotionLock: SlotChampionMeta['champMotionLock'] = null;
+          if (champRecipe) {
+            const kfObj =
+              champRecipe.keyframes && typeof champRecipe.keyframes === 'object'
+                ? (champRecipe.keyframes as Record<string, unknown>)
+                : null;
+            const vidObj =
+              champRecipe.video && typeof champRecipe.video === 'object'
+                ? (champRecipe.video as Record<string, unknown>)
+                : null;
+            const framesObj =
+              champRecipe.frames && typeof champRecipe.frames === 'object'
+                ? (champRecipe.frames as Record<string, unknown>)
+                : null;
+            const startDesc = cleanLine(kfObj?.start_desc, 800);
+            const endEdit = cleanLine(kfObj?.end_edit, 600);
+            const motion = cleanLine(vidObj?.motion, 800);
+            const compactFrames: Record<string, unknown> = {};
+            if (framesObj) {
+              for (const fk of ['mode', 'fwd_idxs', 'hold_idxs', 'custom_seq', 'out_fps', 'start_at_end']) {
+                if (framesObj[fk] !== undefined && framesObj[fk] !== null) {
+                  compactFrames[fk] = framesObj[fk];
+                }
+              }
+            }
+            if (startDesc || endEdit || motion || Object.keys(compactFrames).length > 0) {
+              champMotionLock = {
+                ...(startDesc ? { start_desc: startDesc } : {}),
+                ...(endEdit ? { end_edit: endEdit } : {}),
+                ...(motion ? { motion } : {}),
+                ...(Object.keys(compactFrames).length > 0 ? { frames: compactFrames } : {}),
+              };
+            }
+          }
+
+          return {
+            slot: s,
+            hasChamp,
+            champ,
+            champId,
+            champSeq,
+            champLabel,
+            champRoute,
+            champEpoch,
+            masterUpdated,
+            champAssets,
+            champMotionLock,
+          };
+        });
+
+        const existingChampCount = slotMetas.filter((m) => m.hasChamp).length;
+        const masterUpdatedCount = slotMetas.filter((m) => m.masterUpdated).length;
 
         briefTitle = `[Sticker Foundry] Batch Generate (${selectedSlots.length} Slots) — ${charName}`;
         const lines: string[] = [
@@ -303,10 +431,19 @@ export class EmailSender {
           `- Character Name: ${cleanLine(charName, 80)}`,
           `- Content Language: ${cleanLine(contentLang, 24)}`,
           `- Requested Slots: ${selectedSlots.length}`,
-          `- Locked Master Ref: ${cleanLine(lockedMaster.id, 64)} | label="${cleanLine(lockedMaster.label, 80)}" | epoch=${String(lockedMaster.epoch ?? 1)} | key_color=${cleanLine(lockedMaster.key_color ?? keyDefault, 16)}`,
+          `- Locked Master Ref: ${cleanLine(lockedMaster.id, 64)} | label="${cleanLine(lockedMaster.label, 80)}" | epoch=${String(lockedMaster.epoch ?? 1)} | key_color=${cleanLine(lockedMaster.key_color ?? keyDefault, 16)}${lockedSha ? ` | sha256=${lockedSha.slice(0, 12)}` : ''}`,
         ];
         if (cleanLine(lockedMaster.note)) {
           lines.push(`- Locked Master Note: ${cleanLine(lockedMaster.note, 600)}`);
+        }
+        if (existingChampCount > 0) {
+          lines.push(
+            `- Existing Adopted Champions: ${existingChampCount}/${selectedSlots.length} slot(s)${
+              masterUpdatedCount > 0
+                ? ` (${masterUpdatedCount} built on earlier master epoch — MOTION LOCK ACTIVE)`
+                : ' (MOTION LOCK ACTIVE for slots with existing champions)'
+            }`,
+          );
         }
         lines.push(
           `- Default Chroma Key: ${cleanLine(keyDefault, 16)}`,
@@ -330,29 +467,73 @@ export class EmailSender {
           lines.push(`- Art Style: ${artStyleParts.join(' | ')}`);
         }
 
+        lines.push('', '## Required Quality-Gated Workflow (Per Slot)');
+        if (existingChampCount > 0) {
+          lines.push(
+            '0. **CRITICAL — Master-Update Action & Motion Lock (Mandatory for every slot with `existing_champion=yes`)**: Unless the user explicitly requests changing a slot\'s action/pose/motion in their note, **STRICTLY PRESERVE the adopted champion\'s (`v{seq}`) action, start/end pose arc, limb positions, head tilt, facial expression rhythm, props, framing, and frame timing (`frames`)** — update ONLY the character\'s appearance/accessories/details to match the newly locked master!',
+            '   - Inspect each existing champion\'s on-disk CAS assets (`kf_start`, `kf_end`, `video`, `gif480`) and its locked `champion_motion_lock` recipe listed under Target Slots before generating.',
+            '   - **Pose-Locked Keyframes**: Pass BOTH the newly locked master as **Image 1** (authoritative appearance, accessories, texture, and style) AND the adopted champion\'s `kf_start` (or `kf_end`) as **Image 2** (exact pose, expression, props, and framing lock). Do NOT invent a new action or carry over outdated features from the old master.',
+            '   - **Motion-Locked Video**: Prefer motion-preserving V2V character swap on the champion\'s `video`, OR run pose-locked I2V from the pose-matched new `kf_start`/`kf_end` reusing the champion\'s `video.motion` and `frames` timing so the motion rhythm matches `v{seq}`.',
+            '   - **Side-by-Side Motion QA**: Compare the new 480px GIF side-by-side against the adopted champion\'s 480px GIF before registering to verify the action stays faithful to `v{seq}` while appearance 100% matches the new locked master.',
+          );
+        }
         lines.push(
-          '',
-          '## Required Quality-Gated Workflow (Per Slot)',
-          '1. **Keyframes (Start & End)**: Use the locked master image as Image 1 ground truth. Keep identical species, face, proportions, colors, rendering medium, lighting, surface/fur/material texture, and outline treatment (if borderless 3D/plush/painted, keep borderless with ZERO dark ink outlines). Visually inspect every generated keyframe; rewrite prompt and regenerate if identity or style drifts or extra sidekicks appear.',
-          '2. **Animated Video (I2V)**: Generate motion video from the verified start and end frames (prefer the higher-fidelity video model when helpful, and fall back or retry on defects). Decode all frames into a numbered contact sheet and visually inspect video quality (flicker, melting/morphing limbs, identity drift, background artifacts, awkward timing). Regenerate any defective clip.',
-          '3. **Curated Frame Selection & Loop Mode**: Do NOT blindly pick fixed uniform indices if better frames exist. Visually pick the exact cleanest frame indices (`fwd_idxs`, `hold_idxs`, `custom_seq`), `mode` (`ping_pong`, `forward_hold_end`, `loop`, or `custom`), `out_fps`, and `start_at_end` to trim blurry/broken lead-in or lead-out frames, highlight the strongest peak expression, and ensure a seamless loop.',
+          '1. **Keyframes (Start & End)**: Use the locked master image as Image 1 ground truth (and for slots with `existing_champion=yes`, pair it with the adopted champion\'s `kf_start`/`kf_end` as Image 2 pose lock per Step 0 unless an action change was explicitly requested). Keep identical species, face, proportions, colors, rendering medium, lighting, surface/fur/material texture, and outline treatment (if borderless 3D/plush/painted, keep borderless with ZERO dark ink outlines). Visually inspect every generated keyframe; rewrite prompt and regenerate if identity, pose lock, or style drifts or extra sidekicks appear.',
+          '2. **Animated Video (I2V / Motion-Locked V2V)**: For `existing_champion=yes` slots without explicit action-change instructions, preserve the champion\'s motion arc (prefer motion-preserving V2V or pose-locked I2V using the champion\'s `video.motion`); for brand-new slots, generate motion video from the verified start and end frames (prefer the higher-fidelity video model when helpful, and fall back or retry on defects). Decode all frames into a numbered contact sheet and visually inspect video quality (flicker, melting/morphing limbs, identity drift, background artifacts, awkward timing). Regenerate any defective clip.',
+          '3. **Curated Frame Selection & Loop Mode**: Do NOT blindly pick fixed uniform indices if better frames exist. Visually pick the exact cleanest frame indices (`fwd_idxs`, `hold_idxs`, `custom_seq`), `mode` (`ping_pong`, `forward_hold_end`, `loop`, or `custom`), `out_fps`, and `start_at_end` to trim blurry/broken lead-in or lead-out frames, highlight the strongest peak expression, and ensure a seamless loop (for `existing_champion=yes` slots under Motion Lock, align loop mode and cadence with the champion\'s `frames` timing).',
           `4. **Matte, Assemble, Derive & Visual QA**: Run Studio matte/assemble/derive/audit keeping \`fx.ink_rim_mix = ${inkRimMix}\` and respecting blank captions (\`caption.enabled = false\` for textless slots). Visually inspect the rendered 480px animated sticker against both light and dark backgrounds for halos, chroma spill, stray crumbs, clipping, or caption readability; adjust and re-assemble if needed.`,
           '5. **Register in Studio (Never Overwrite History)**: Ingest generated assets into project CAS and save a new `ready` candidate (`seq = MAX(seq) + 1`, `origin = "generated"`, `status = "ready"`, full recipe including chosen frame indices, QA JSON, and concise label). If a slot currently has `champion_id IS NULL` (first generation), set `slots.champion_id` to the new candidate and set `slots.status = "review"` so it displays immediately on the Board; if it already has a champion, preserve the existing champion for Version PK comparison unless explicitly requested.',
           '6. **Summary Reply**: Reply with `[Agent Summary]`, inline preview sheet/GIFs, and a concise per-slot report covering model used, selected frame indices (`fwd_idxs`/`custom_seq`), loop mode, QA verdict, and any retakes performed.',
         );
 
         lines.push('', `## Target Slots (${selectedSlots.length})`);
-        for (const s of selectedSlots) {
+        for (const meta of slotMetas) {
+          const s = meta.slot;
           const ord = String(s.ordinal ?? s.ord ?? '?').padStart(2, '0');
           const sid = String(s.id);
           const canon = cleanLine(s.canon_key, 64);
           const meaning = cleanLine(s.meaning_word, 64);
           const cap = cleanLine(s.caption, 80);
-          const hasChamp = Boolean(s.champion_id || s.champion_candidate_id || s.champion);
           const concept = (s.concept && typeof s.concept === 'object' ? s.concept : {}) as Record<string, unknown>;
+          const champTag = meta.hasChamp
+            ? meta.masterUpdated
+              ? `yes (adopted=v${meta.champSeq ?? '?'}, master_updated=yes — LOCK ACTION TO v${meta.champSeq ?? '?'})`
+              : `yes (adopted=v${meta.champSeq ?? '?'}, LOCK ACTION TO v${meta.champSeq ?? '?'})`
+            : 'no';
           lines.push(
-            `- **#${ord}** \`${sid}\`${canon ? ` (${canon})` : ''} | name="${meaning || cap || sid}" | caption=${cap ? `"${cap}"` : '[TEXTLESS]'} | status=${cleanLine(s.status ?? 'idea', 24)} | existing_champion=${hasChamp ? 'yes' : 'no'}`,
+            `- **#${ord}** \`${sid}\`${canon ? ` (${canon})` : ''} | name="${meaning || cap || sid}" | caption=${cap ? `"${cap}"` : '[TEXTLESS]'} | status=${cleanLine(s.status ?? 'idea', 24)} | existing_champion=${champTag}`,
           );
+          if (meta.hasChamp) {
+            const champSummary = [
+              meta.champSeq !== null ? `v${meta.champSeq}` : '',
+              meta.champId ? `id=${meta.champId}` : '',
+              meta.champLabel ? `label="${meta.champLabel}"` : '',
+              meta.champEpoch !== null ? `master_epoch=${meta.champEpoch}` : '',
+              meta.champRoute ? `route=${meta.champRoute}` : '',
+            ].filter(Boolean);
+            if (champSummary.length > 0) {
+              lines.push(`  - adopted_champion: ${champSummary.join(' | ')}`);
+            }
+            if (meta.champAssets.length > 0) {
+              lines.push(
+                `  - champion_assets: ${meta.champAssets.map((a) => `${a.key}=\`${a.relPath}\``).join(', ')}`,
+              );
+            }
+            if (meta.champMotionLock) {
+              if (meta.champMotionLock.start_desc) {
+                lines.push(`  - champion_motion_lock.start_desc: ${meta.champMotionLock.start_desc}`);
+              }
+              if (meta.champMotionLock.end_edit) {
+                lines.push(`  - champion_motion_lock.end_edit: ${meta.champMotionLock.end_edit}`);
+              }
+              if (meta.champMotionLock.motion) {
+                lines.push(`  - champion_motion_lock.motion: ${meta.champMotionLock.motion}`);
+              }
+              if (meta.champMotionLock.frames) {
+                lines.push(`  - champion_motion_lock.frames: \`${JSON.stringify(meta.champMotionLock.frames)}\``);
+              }
+            }
+          }
           if (cleanLine(concept.start_desc)) lines.push(`  - start_desc: ${cleanLine(concept.start_desc, 800)}`);
           if (cleanLine(concept.end_edit)) lines.push(`  - end_edit: ${cleanLine(concept.end_edit, 600)}`);
           if (cleanLine(concept.motion || s.action || s.prompt)) {
