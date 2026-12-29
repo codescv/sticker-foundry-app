@@ -4,6 +4,7 @@ import { getRuntime } from '../store/runtime';
 import { useStudioStore } from '../store/studioStore';
 import { useT, useUiStore } from '../store/uiStore';
 import { Icon } from './Icons';
+import { ModalPortal } from './ModalPortal';
 
 export function ProjectSwitcher() {
   const t = useT();
@@ -41,6 +42,7 @@ export function ProjectSwitcher() {
   };
 
   return (
+    <ModalPortal>
     <div
       className="modal-backdrop"
       role="dialog"
@@ -118,5 +120,6 @@ export function ProjectSwitcher() {
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

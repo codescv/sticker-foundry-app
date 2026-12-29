@@ -1,6 +1,7 @@
 import type { ParsedPairingLink } from '../native/deeplinks';
 import { useT } from '../store/uiStore';
 import { Icon } from './Icons';
+import { ModalPortal } from './ModalPortal';
 
 interface HostConfirmModalProps {
   link: ParsedPairingLink | null;
@@ -18,6 +19,7 @@ export function HostConfirmModal({ link, busy = false, onCancel, onConfirm }: Ho
   if (!link) return null;
 
   return (
+    <ModalPortal>
     <div
       className="modal-backdrop center"
       role="dialog"
@@ -86,5 +88,6 @@ export function HostConfirmModal({ link, busy = false, onCancel, onConfirm }: Ho
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

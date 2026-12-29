@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
+import { ModalPortal } from '../components/ModalPortal';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import {
@@ -1002,6 +1003,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
 
       {/* Lightweight Per-Sticker Comment Modal */}
       {commentModalOpen && (
+        <ModalPortal>
         <div
           className="modal-backdrop"
           role="dialog"
@@ -1098,6 +1100,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
             )}
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

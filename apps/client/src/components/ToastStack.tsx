@@ -1,5 +1,6 @@
 import { useUiStore } from '../store/uiStore';
 import { Icon } from './Icons';
+import { ModalPortal } from './ModalPortal';
 
 export function ToastStack() {
   const toasts = useUiStore((s) => s.toasts);
@@ -8,7 +9,8 @@ export function ToastStack() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="toast-stack" role="status" aria-live="polite" data-testid="toast-stack">
+    <ModalPortal>
+      <div className="toast-stack" role="status" aria-live="polite" data-testid="toast-stack">
       {toasts.map((toast) => (
         <div key={toast.id} className={`toast-item ${toast.tone}`}>
           <span style={{ flex: 1 }}>{toast.text}</span>
@@ -42,5 +44,6 @@ export function ToastStack() {
         </div>
       ))}
     </div>
+    </ModalPortal>
   );
 }

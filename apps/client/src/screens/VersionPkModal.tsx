@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
+import { ModalPortal } from '../components/ModalPortal';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import { resolveGifPreviewUrl } from '../net/batchProgress';
@@ -554,6 +555,7 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
 
       {/* In-App Delete Non-Adopted Version Confirmation Modal */}
       {confirmDeleteCand && (
+        <ModalPortal>
         <div
           className="modal-backdrop center"
           role="dialog"
@@ -642,6 +644,7 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

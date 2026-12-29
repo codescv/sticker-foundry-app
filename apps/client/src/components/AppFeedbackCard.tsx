@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { createPortal } from 'react-dom';
 import { launchOfflineFeedbackEmail, type FeedbackAttachment } from '../native/feedback';
 import { getPlatform, isNative } from '../native/platform';
 import { APP_VERSION } from '../native/updater';
@@ -18,6 +17,7 @@ import {
 import { useAuthStore } from '../store/authStore';
 import { useT, useUiStore } from '../store/uiStore';
 import { Icon } from './Icons';
+import { ModalPortal } from './ModalPortal';
 
 function runtimeOsHint(): string | undefined {
   if (typeof navigator === 'undefined') return undefined;
@@ -430,7 +430,7 @@ export function AppFeedbackCard() {
           ? t('appFeedbackStatusConfigured', { email: savedEmail })
           : t('appFeedbackStatusUnconfigured')}
       </p>
-      {modalNode && (typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode)}
+      {modalNode && <ModalPortal>{modalNode}</ModalPortal>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { ModalPortal } from './ModalPortal';
 import { errorText } from '../i18n/errors';
 import { hapticTap } from '../native/haptics';
 import { loadCachedImage } from '../net/blobCache';
@@ -295,6 +296,7 @@ export function RefCropEditorModal({ refItem, saving, onClose, onSave }: RefCrop
   };
 
   return (
+    <ModalPortal>
     <div
       className="modal-backdrop"
       role="dialog"
@@ -555,5 +557,6 @@ export function RefCropEditorModal({ refItem, saving, onClose, onSave }: RefCrop
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

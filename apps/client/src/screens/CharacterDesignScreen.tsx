@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
+import { ModalPortal } from '../components/ModalPortal';
 import { RefCropEditorModal } from '../components/RefCropEditorModal';
 import { SwipeDismissBanner } from '../components/SwipeDismissBanner';
 import { errorText } from '../i18n/errors';
@@ -1291,6 +1292,7 @@ export function CharacterDesignScreen() {
 
       {/* Character Profile Edit / Fine-Tune Modal */}
       {profileModalOpen && (
+        <ModalPortal>
         <div
           className="modal-backdrop"
           role="dialog"
@@ -1462,10 +1464,12 @@ export function CharacterDesignScreen() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* AI Auto-Think 3-Option Picker Modal */}
       {thinkModalOpen && (
+        <ModalPortal>
         <div
           className="modal-backdrop"
           role="dialog"
@@ -1529,10 +1533,12 @@ export function CharacterDesignScreen() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Reference Photo Long-Press Action Sheet (Edit / Delete) */}
       {refActionTarget && (
+        <ModalPortal>
         <div
           className="modal-backdrop"
           role="dialog"
@@ -1660,10 +1666,12 @@ export function CharacterDesignScreen() {
             </button>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Reference Photo Tap Preview Modal */}
       {previewRefTarget && (
+        <ModalPortal>
         <div
           className="modal-backdrop center"
           role="dialog"
@@ -1751,6 +1759,7 @@ export function CharacterDesignScreen() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Reference Photo Edit & Crop Modal */}
@@ -1765,6 +1774,7 @@ export function CharacterDesignScreen() {
 
       {/* In-app Delete Reference Confirmation Modal */}
       {confirmDeleteRef && (
+        <ModalPortal>
         <div
           className="modal-backdrop center"
           role="dialog"
@@ -1849,10 +1859,12 @@ export function CharacterDesignScreen() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* In-app Delete Candidate Confirmation Modal */}
       {confirmDeleteCandidate && (
+        <ModalPortal>
         <div
           className="modal-backdrop center"
           role="dialog"
@@ -1948,6 +1960,7 @@ export function CharacterDesignScreen() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

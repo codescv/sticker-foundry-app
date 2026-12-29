@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
+import { ModalPortal } from '../components/ModalPortal';
 import { errorText } from '../i18n/errors';
 import { downloadAndExportZip, type ExportMode } from '../native/fileExport';
 import { hapticSuccess, hapticTap } from '../native/haptics';
@@ -1171,38 +1172,39 @@ export function ExportZipScreen() {
 
       {/* Create Album Modal (Auto-selects unassigned stickers by selected capacity) */}
       {createModalOpen && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('s6CreateAlbumTitle')}
-          onClick={() => {
-            if (!creatingAlbum) setCreateModalOpen(false);
-          }}
-        >
+        <ModalPortal>
           <div
-            className="modal-sheet"
-            style={{ maxHeight: '88vh' }}
-            onClick={(e) => e.stopPropagation()}
-            data-testid="create-album-modal"
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('s6CreateAlbumTitle')}
+            onClick={() => {
+              if (!creatingAlbum) setCreateModalOpen(false);
+            }}
           >
-            <div className="sec-row" style={{ marginBottom: 12 }}>
-              <span style={{ fontSize: 16, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                <Icon name="plus" size={16} color="var(--persimmon)" />
-                <span>{t('s6CreateAlbumTitle')}</span>
-              </span>
-              <button
-                type="button"
-                className="icon-btn sm"
-                aria-label={t('close')}
-                disabled={creatingAlbum}
-                onClick={() => setCreateModalOpen(false)}
-              >
-                <Icon name="close" size={14} />
-              </button>
-            </div>
+            <div
+              className="modal-sheet"
+              style={{ maxHeight: '88dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+              onClick={(e) => e.stopPropagation()}
+              data-testid="create-album-modal"
+            >
+              <div className="sec-row" style={{ marginBottom: 12, flexShrink: 0 }}>
+                <span style={{ fontSize: 16, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <Icon name="plus" size={16} color="var(--persimmon)" />
+                  <span>{t('s6CreateAlbumTitle')}</span>
+                </span>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  aria-label={t('close')}
+                  disabled={creatingAlbum}
+                  onClick={() => setCreateModalOpen(false)}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 11, paddingRight: 1 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-2)' }}>
                   {t('s6AlbumTitleLabel')}
@@ -1328,7 +1330,9 @@ export function ExportZipScreen() {
                 </div>
               )}
 
-              <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
+              </div>
+
+              <div style={{ display: 'flex', gap: 10, marginTop: 12, flexShrink: 0 }}>
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -1356,26 +1360,27 @@ export function ExportZipScreen() {
               </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Manage Album Stickers Modal (Pick, Auto-fill Unassigned, Reorder) */}
       {slotsModalOpen && activeAlbum && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('s6SlotsModalTitle')}
-          onClick={() => {
-            if (!savingSlots) setSlotsModalOpen(false);
-          }}
-        >
+        <ModalPortal>
           <div
-            className="modal-sheet"
-            style={{ maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
-            onClick={(e) => e.stopPropagation()}
-            data-testid="album-slots-modal"
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('s6SlotsModalTitle')}
+            onClick={() => {
+              if (!savingSlots) setSlotsModalOpen(false);
+            }}
           >
+            <div
+              className="modal-sheet"
+              style={{ maxHeight: '88dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+              onClick={(e) => e.stopPropagation()}
+              data-testid="album-slots-modal"
+            >
             <div className="sec-row" style={{ marginBottom: 6 }}>
               <span style={{ fontSize: 16, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                 <Icon name="board" size={16} color="var(--persimmon)" />
@@ -1437,7 +1442,7 @@ export function ExportZipScreen() {
               </button>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 7, paddingRight: 2 }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 7, paddingRight: 2 }}>
               {slots.map((slot, idx) => {
                 const posIdx = draftSlotIds.indexOf(slot.id);
                 const selected = posIdx >= 0;
@@ -1560,7 +1565,7 @@ export function ExportZipScreen() {
               })}
             </div>
 
-            <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+            <div style={{ display: 'flex', gap: 10, marginTop: 12, flexShrink: 0 }}>
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -1584,19 +1589,21 @@ export function ExportZipScreen() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Enlarged Guide Art Preview & Agent Feedback Modal */}
       {previewArtMeta && (
-        <div
-          className="modal-backdrop center"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t(previewArtMeta.labelKey)}
-          onClick={() => {
-            if (!submittingArtFeedback && !renderingRole) setPreviewArtMeta(null);
-          }}
-        >
+        <ModalPortal>
+          <div
+            className="modal-backdrop center"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t(previewArtMeta.labelKey)}
+            onClick={() => {
+              if (!submittingArtFeedback && !renderingRole) setPreviewArtMeta(null);
+            }}
+          >
           <div
             className="modal-sheet"
             style={{ maxWidth: 420, width: '92%' }}
@@ -1687,6 +1694,7 @@ export function ExportZipScreen() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

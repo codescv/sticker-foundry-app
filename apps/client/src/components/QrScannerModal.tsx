@@ -4,6 +4,7 @@ import { isLocalDevContext, parsePairingUri, type ParsedPairingLink } from '../n
 import { decodeQrFromBlob, decodeQrFromSource } from '../native/qr';
 import { useT } from '../store/uiStore';
 import { Icon } from './Icons';
+import { ModalPortal } from './ModalPortal';
 
 interface QrScannerModalProps {
   open: boolean;
@@ -178,6 +179,7 @@ export function QrScannerModal({ open, onClose, onScanned }: QrScannerModalProps
   };
 
   return (
+    <ModalPortal>
     <div
       className="modal-backdrop center"
       role="dialog"
@@ -306,5 +308,6 @@ export function QrScannerModal({ open, onClose, onScanned }: QrScannerModalProps
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

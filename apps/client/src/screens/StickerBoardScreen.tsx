@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CachedStickerImg } from '../components/CachedStickerImg';
 import { Icon } from '../components/Icons';
+import { ModalPortal } from '../components/ModalPortal';
 import { SwipeDismissBanner } from '../components/SwipeDismissBanner';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
@@ -751,6 +752,7 @@ export function StickerBoardScreen() {
 
       {/* Header Pending Comments Inbox & One-Tap Send All to AI Modal */}
       {inboxOpen && (
+        <ModalPortal>
         <div
           className="modal-backdrop"
           role="dialog"
@@ -1042,9 +1044,11 @@ export function StickerBoardScreen() {
             )}
           </div>
         </div>
+        </ModalPortal>
       )}
       {/* Confirm Cancel In-Progress Task Modal */}
       {confirmCancelKind && (
+        <ModalPortal>
         <div
           className="modal-backdrop center"
           role="dialog"
@@ -1108,6 +1112,7 @@ export function StickerBoardScreen() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

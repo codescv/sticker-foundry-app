@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icons';
+import { ModalPortal } from '../components/ModalPortal';
 import { errorText } from '../i18n/errors';
 import { hapticSuccess, hapticTap } from '../native/haptics';
 import { deriveCharacterProfile } from '../net/characterProfile';
@@ -680,6 +681,7 @@ export function IdeaGeneratorScreen() {
 
       {/* Spacious Full-Description Slot Editor Modal */}
       {editingSlot && (
+        <ModalPortal>
         <div
           className="modal-backdrop"
           role="dialog"
@@ -814,10 +816,12 @@ export function IdeaGeneratorScreen() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* In-App Delete Slot Confirmation Modal */}
       {confirmDeleteSlot && (
+        <ModalPortal>
         <div
           className="modal-backdrop center"
           role="dialog"
@@ -888,6 +892,7 @@ export function IdeaGeneratorScreen() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );
