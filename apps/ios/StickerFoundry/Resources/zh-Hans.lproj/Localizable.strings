@@ -1,0 +1,7 @@
+/* Localized UI strings (Simplified Chinese) */
+"qr.hint" = "对准终端上的 sf-bridge pair 配对二维码";
+"qr.cancel" = "取消";
+"qr.pick_from_library" = "从相册识别二维码";
+"qr.not_found" = "未在所选图片中识别到二维码";
+"dialog.cancel" = "取消";
+"dialog.ok" = "确定";

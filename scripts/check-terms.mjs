@@ -114,6 +114,7 @@ const BUILD_DIRS = [
   'apps/relay/dist',
   'apps/bridge/dist',
   'apps/client/android/app/src/main/assets/public',
+  'apps/ios/WebBundle',
 ];
 
 let built = 0;

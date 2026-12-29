@@ -1,0 +1,8 @@
+// Sticker Foundry iOS app settings (StickerFoundry target, Debug + Release).
+MARKETING_VERSION = 0.1.20
+CURRENT_PROJECT_VERSION = 2
+PRODUCT_BUNDLE_IDENTIFIER = dev.stickerfoundry.app
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+
+// Optional git-ignored local overrides (see Signing.local.xcconfig.example).
+#include? "Signing.local.xcconfig"

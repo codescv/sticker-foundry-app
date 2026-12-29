@@ -1,0 +1,3 @@
+/* Localized Info.plist strings (Japanese) */
+"NSCameraUsageDescription" = "Stickers はペアリング用QRコードの読み取りやキャラクター参考写真の撮影にカメラを使用します。";
+"NSPhotoLibraryUsageDescription" = "Stickers はキャラクター参考写真、QRコード、フィードバック用スクリーンショットを選択するために写真ライブラリにアクセスします。";

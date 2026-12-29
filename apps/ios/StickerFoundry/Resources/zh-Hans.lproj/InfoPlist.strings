@@ -1,0 +1,3 @@
+/* Localized Info.plist strings (Simplified Chinese) */
+"NSCameraUsageDescription" = "Stickers 需要使用相机扫描配对二维码或拍摄角色参考照片。";
+"NSPhotoLibraryUsageDescription" = "Stickers 需要访问相册，以便选择角色参考照片、二维码或反馈截图。";

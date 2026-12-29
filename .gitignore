@@ -17,3 +17,9 @@ apps/client/android/.gradle/
 apps/client/android/build/
 apps/client/android/app/build/
 apps/client/android/capacitor-cordova-android-plugins/
+apps/ios/WebBundle/
+apps/ios/build/
+apps/ios/output/
+apps/ios/DerivedData/
+apps/ios/Config/Signing.local.xcconfig
+xcuserdata/

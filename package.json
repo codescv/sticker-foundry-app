@@ -1,7 +1,7 @@
 {
   "name": "sticker-foundry-app",
   "private": true,
-  "version": "0.1.19",
+  "version": "0.1.20",
   "description": "Sticker Foundry Mobile — Capacitor Android client, Cloud Run relay, and passive host bridge.",
   "license": "MIT",
   "type": "module",
@@ -22,6 +22,8 @@
     "check:terms": "node scripts/check-terms.mjs",
     "env:check": "./scripts/dev-env.sh sh -c 'command -v node pnpm'",
     "build:apk": "bash scripts/build-android.sh",
+    "build:ipa": "bash scripts/build-ios.sh",
+    "ios:prepare": "node scripts/prepare-ios.mjs",
     "release:ota": "node scripts/release-ota.mjs"
   },
   "devDependencies": {

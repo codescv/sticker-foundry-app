@@ -1,0 +1,7 @@
+/* Localized UI strings (English) */
+"qr.hint" = "Point at the sf-bridge pair QR code in your terminal";
+"qr.cancel" = "Cancel";
+"qr.pick_from_library" = "Choose QR from Photos";
+"qr.not_found" = "No QR code found in the selected photo";
+"dialog.cancel" = "Cancel";
+"dialog.ok" = "OK";

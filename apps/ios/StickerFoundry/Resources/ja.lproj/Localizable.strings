@@ -1,0 +1,7 @@
+/* Localized UI strings (Japanese) */
+"qr.hint" = "ターミナルの sf-bridge pair QRコードに向けてください";
+"qr.cancel" = "キャンセル";
+"qr.pick_from_library" = "写真からQRコードを読み取る";
+"qr.not_found" = "選択した画像からQRコードを検出できませんでした";
+"dialog.cancel" = "キャンセル";
+"dialog.ok" = "OK";
