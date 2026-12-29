@@ -35,6 +35,7 @@ interface AuthState {
   }) => Promise<void>;
   handleTokenRefreshed: (token: string, expiresAt: number) => Promise<void>;
   handleTokenRevoked: () => Promise<void>;
+  setOtaStatus: (otaStatus: OtaStatus | null) => void;
   refreshOtaStatus: () => Promise<void>;
 }
 
@@ -167,6 +168,10 @@ export const useAuthStore = create<AuthState>((set) => ({
       connectionState: 'revoked',
       revokedNotice: true,
     });
+  },
+
+  setOtaStatus(otaStatus) {
+    set({ otaStatus });
   },
 
   async refreshOtaStatus() {

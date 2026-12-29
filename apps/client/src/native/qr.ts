@@ -1,4 +1,5 @@
 import jsQR from 'jsqr';
+import { getPlatform, isNative } from './platform';
 
 interface BarcodeDetectorLike {
   detect(source: ImageBitmapSource): Promise<Array<{ rawValue?: string }>>;
@@ -100,5 +101,48 @@ export async function decodeQrFromBlob(blob: Blob): Promise<string | null> {
     return await decodeQrFromSource(img, canvas, 1280);
   } finally {
     URL.revokeObjectURL(url);
+  }
+}
+
+export type NativeQrOutcome =
+  | { status: 'scanned'; value: string }
+  | { status: 'cancelled' }
+  | { status: 'unavailable' }
+  | { status: 'error'; code?: string; message: string };
+
+/**
+ * Invokes the native iOS `Camera.scanQRCode` sheet when available on the Capacitor bridge.
+ * Returns `{ status: 'unavailable' }` on platforms where the in-WebView `<QrScannerModal>` should be used.
+ *
+ * Strictly iOS-only: `scanQRCode` exists only in the iOS Capacitor bridge; Android's stock
+ * `@capacitor/camera` plugin omits it and logs without rejecting.
+ */
+export async function tryNativeQrScan(lang?: string): Promise<NativeQrOutcome> {
+  if (!isNative() || getPlatform() !== 'ios') return { status: 'unavailable' };
+  const cap = (globalThis as unknown as {
+    Capacitor?: {
+      nativePromise?: (plugin: string, method: string, options: Record<string, unknown>) => Promise<{ value?: string }>;
+    };
+  }).Capacitor;
+  if (typeof cap?.nativePromise !== 'function') return { status: 'unavailable' };
+  try {
+    const res = await cap.nativePromise('Camera', 'scanQRCode', lang ? { lang } : {});
+    const val = res?.value?.trim();
+    return val ? { status: 'scanned', value: val } : { status: 'cancelled' };
+  } catch (err) {
+    const rawCode =
+      typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+        ? (err as { code: string }).code.trim()
+        : '';
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/cancel/i.test(msg)) return { status: 'cancelled' };
+    if (
+      rawCode === 'UNIMPLEMENTED' ||
+      rawCode === 'UNAVAILABLE' ||
+      /\b(UNIMPLEMENTED|UNAVAILABLE)\b|not implemented/i.test(msg)
+    ) {
+      return { status: 'unavailable' };
+    }
+    return { status: 'error', ...(rawCode ? { code: rawCode } : {}), message: msg };
   }
 }

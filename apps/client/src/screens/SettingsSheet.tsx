@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AppFeedbackCard } from '../components/AppFeedbackCard';
 import { Icon } from '../components/Icons';
 import { LOCALE_LABELS, SUPPORTED_LOCALES } from '../i18n';
-import { resetOtaToBundled, syncOtaInBackground } from '../native/ota';
+import { getOtaSyncDisplay, resetOtaToBundled, subscribeOtaStatus, syncOtaInBackground } from '../native/ota';
 import { getPlatform, isNative } from '../native/platform';
 import {
   APP_VERSION,
@@ -35,6 +35,7 @@ export function SettingsSheet() {
   const runnerAlive = useAuthStore((s) => s.runnerAlive);
   const otaStatus = useAuthStore((s) => s.otaStatus);
   const unpair = useAuthStore((s) => s.unpair);
+  const setOtaStatus = useAuthStore((s) => s.setOtaStatus);
   const refreshOtaStatus = useAuthStore((s) => s.refreshOtaStatus);
 
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -48,14 +49,21 @@ export function SettingsSheet() {
   } | null>(null);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
 
-  const isAndroid = getPlatform() === 'android';
+  const platform = getPlatform();
+  const isAndroid = platform === 'android';
+  const isIos = platform === 'ios';
   const installedApkVersion = otaStatus?.bundledVersion || APP_VERSION;
   const activeWebVersion = otaStatus?.activeVersion || installedApkVersion;
   const hasSeparateWebOta = Boolean(otaStatus?.isOtaActive && activeWebVersion !== installedApkVersion);
+  const otaDisplay = getOtaSyncDisplay(otaStatus);
 
   useEffect(() => {
+    const unsubscribe = subscribeOtaStatus((next) => {
+      setOtaStatus(next);
+    });
     void refreshOtaStatus();
-  }, [refreshOtaStatus]);
+    return unsubscribe;
+  }, [refreshOtaStatus, setOtaStatus]);
 
   useEffect(() => {
     if (!isAndroid) return;
@@ -88,7 +96,7 @@ export function SettingsSheet() {
   }, [isAndroid, t]);
 
   const handleCheckUpdate = async () => {
-    if (checkingUpdate || downloadingUpdate) return;
+    if (isIos || checkingUpdate || downloadingUpdate) return;
     setCheckingUpdate(true);
     setUpdateStatus(null);
 
@@ -320,12 +328,12 @@ export function SettingsSheet() {
         {/* App Feedback (Vibe Coding Email) */}
         <AppFeedbackCard />
 
-        {/* Unified OTA & Android APK Updates */}
+        {/* Unified OTA & Android APK Updates (iOS shows passive live OTA status only) */}
         <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="settings-update-card">
           <div className="sec-row">
             <span className="sec-label">
               <Icon name="refresh" size={14} color="var(--sky)" />
-              {t('settingsUpdateTitle')}
+              {isIos ? t('settingsOtaVersion') : t('settingsUpdateTitle')}
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span className="soft-pill num-font" data-testid="settings-app-version">
@@ -339,13 +347,33 @@ export function SettingsSheet() {
             </div>
           </div>
 
-          {otaStatus?.pendingVersion && (
+          {otaDisplay?.kind === 'pending' && (
             <div className="safe-pill" style={{ alignSelf: 'flex-start' }} data-testid="ota-pending-note">
-              {t('settingsOtaPending')}: v{otaStatus.pendingVersion}
+              {t('settingsOtaPendingNextLaunch', { version: otaDisplay.version })}
             </div>
           )}
 
-          {downloadingUpdate && downloadPercent != null && (
+          {otaDisplay && otaDisplay.kind !== 'pending' && (isIos || !checkingUpdate) && (
+            <p
+              style={{ fontSize: 11.5, color: 'var(--taupe)' }}
+              data-testid="ota-updating-note"
+              role="status"
+              aria-live="polite"
+            >
+              {otaDisplay.kind === 'checking'
+                ? t('settingsOtaChecking')
+                : otaDisplay.version && otaDisplay.percent != null
+                  ? t('settingsOtaUpdatingVersionProgress', {
+                      version: otaDisplay.version,
+                      percent: otaDisplay.percent,
+                    })
+                  : otaDisplay.version
+                    ? t('settingsOtaUpdatingVersion', { version: otaDisplay.version })
+                    : t('settingsOtaUpdating')}
+            </p>
+          )}
+
+          {!isIos && downloadingUpdate && downloadPercent != null && (
             <div
               className="progress-track"
               style={{ marginTop: 0 }}
@@ -358,45 +386,49 @@ export function SettingsSheet() {
             </div>
           )}
 
-          {updateStatus && (
+          {!isIos && updateStatus && (
             <p style={{ fontSize: 11.5, color: 'var(--ink-2)' }} data-testid="update-status-text">
               {updateStatus}
             </p>
           )}
 
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              style={{ flex: 1 }}
-              disabled={checkingUpdate || downloadingUpdate}
-              onClick={() => void handleCheckUpdate()}
-              data-testid="check-update-btn"
-            >
-              <Icon name={checkingUpdate || downloadingUpdate ? 'spinner' : 'refresh'} size={13} />
-              {checkingUpdate
-                ? t('settingsCheckingUpdate')
-                : downloadingUpdate
-                  ? downloadPercent != null
-                    ? t('settingsDownloadingBtnPct', { pct: downloadPercent })
-                    : t('settingsDownloadingBtn')
-                  : t('settingsOtaCheck')}
-            </button>
-            {isNative() && otaStatus?.isOtaActive && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ flex: 1 }}
-                disabled={checkingUpdate || downloadingUpdate}
-                onClick={() => void handleResetOta()}
-                data-testid="reset-ota-btn"
-              >
-                {t('settingsOtaReset')}
-              </button>
-            )}
-          </div>
+          {(!isIos || (isNative() && otaStatus?.isOtaActive)) && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              {!isIos && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ flex: 1 }}
+                  disabled={checkingUpdate || downloadingUpdate}
+                  onClick={() => void handleCheckUpdate()}
+                  data-testid="check-update-btn"
+                >
+                  <Icon name={checkingUpdate || downloadingUpdate ? 'spinner' : 'refresh'} size={13} />
+                  {checkingUpdate
+                    ? t('settingsCheckingUpdate')
+                    : downloadingUpdate
+                      ? downloadPercent != null
+                        ? t('settingsDownloadingBtnPct', { pct: downloadPercent })
+                        : t('settingsDownloadingBtn')
+                      : t('settingsOtaCheck')}
+                </button>
+              )}
+              {isNative() && otaStatus?.isOtaActive && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ flex: 1 }}
+                  disabled={checkingUpdate || downloadingUpdate || Boolean(otaStatus.isSyncing)}
+                  onClick={() => void handleResetOta()}
+                  data-testid="reset-ota-btn"
+                >
+                  {t('settingsOtaReset')}
+                </button>
+              )}
+            </div>
+          )}
 
-          {downloadedApk && !downloadingUpdate && (
+          {!isIos && downloadedApk && !downloadingUpdate && (
             <button
               type="button"
               className="btn btn-primary btn-sm"

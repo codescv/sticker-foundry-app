@@ -68,7 +68,7 @@ function unwrapRpcBody<T>(status: number, body: unknown): T {
 }
 
 export async function httpGetEngineStatus(relayOrigin: string): Promise<EngineStatusResponse> {
-  const res = await fetch(`${relayOrigin}/engine/status`, { cache: 'no-store' });
+  const res = await fetch(`${relayOrigin}/engine/status`, { cache: 'no-store', credentials: 'omit' });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     recordWebDiag('API_ERR', `GET /engine/status -> ${res.status} ENGINE_STATUS_FAILED`);
@@ -84,6 +84,7 @@ export async function httpRedeemPair(
 ): Promise<PairRedeemResponse> {
   const res = await fetch(`${relayOrigin}/pair`, {
     method: 'POST',
+    credentials: 'omit',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code, device }),
   });
@@ -115,6 +116,7 @@ export async function httpMediaSignPut(
 ): Promise<SignPutResponse> {
   const res = await fetch(`${relayOrigin}/media/sign-put`, {
     method: 'POST',
+    credentials: 'omit',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${deviceToken}`,

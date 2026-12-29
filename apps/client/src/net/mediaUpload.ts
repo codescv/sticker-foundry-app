@@ -45,6 +45,7 @@ export async function uploadSignedMedia(options: {
     };
     const putRes = await fetch(signed.put_url, {
       method: 'PUT',
+      credentials: 'omit',
       headers,
       body: file,
     });

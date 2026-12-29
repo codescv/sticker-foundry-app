@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { LOCALE_LABELS, SUPPORTED_LOCALES } from '../i18n';
-import { isLocalDevContext, normalizeRelayOrigin, type ParsedPairingLink } from '../native/deeplinks';
+import { isLocalDevContext, normalizeRelayOrigin, parsePairingUri } from '../native/deeplinks';
+import { tryNativeQrScan } from '../native/qr';
 import { ApiError } from '../net/api';
 import { useAuthStore } from '../store/authStore';
 import { useT, useUiStore } from '../store/uiStore';
@@ -22,6 +23,8 @@ export function PairingScreen() {
   const [code, setCode] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [scanningQr, setScanningQr] = useState(false);
+  const scanningQrRef = useRef(false);
 
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,14 +59,52 @@ export function PairingScreen() {
     }
   };
 
-  const handleOpenDemoConfirm = (link: ParsedPairingLink) => {
-    setPendingHostConfirm(link);
+  const handleOpenQrScanner = async () => {
+    if (scanningQrRef.current) return;
+    scanningQrRef.current = true;
+    setScanningQr(true);
+    setErrorMsg('');
+    try {
+      const nativeOutcome = await tryNativeQrScan(locale);
+      if (nativeOutcome.status === 'scanned') {
+        const parsed = parsePairingUri(nativeOutcome.value, {
+          allowLocalHttp: isLocalDevContext(),
+        });
+        if (parsed) {
+          setPendingHostConfirm(parsed);
+        } else {
+          const msg = t('qrInvalidPayload');
+          setErrorMsg(msg);
+          showToast(msg, 'danger');
+        }
+        return;
+      }
+      if (nativeOutcome.status === 'cancelled') return;
+      if (nativeOutcome.status === 'error') {
+        if (nativeOutcome.code === 'BUSY') return;
+        const msg =
+          nativeOutcome.code === 'QR_NOT_FOUND'
+            ? t('qrNotFound')
+            : nativeOutcome.code === 'OS-PLUG-CAMR-0003'
+              ? t('qrCameraDenied')
+              : nativeOutcome.message || t('qrCameraUnavailable');
+        setErrorMsg(msg);
+        showToast(msg, 'danger');
+        return;
+      }
+      setQrModalOpen(true);
+    } finally {
+      scanningQrRef.current = false;
+      setScanningQr(false);
+    }
   };
 
-  void handleOpenDemoConfirm;
-
   return (
-    <div className="sf-scroll" style={{ paddingBottom: 32 }} data-testid="pairing-screen">
+    <div
+      className="sf-scroll"
+      style={{ paddingBottom: 'calc(32px + max(var(--safe-bottom), var(--keyboard-height)))' }}
+      data-testid="pairing-screen"
+    >
       {/* Top Language Switcher */}
       <div className="sec-row" style={{ paddingTop: 14, marginBottom: 14 }}>
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -129,7 +170,8 @@ export function PairingScreen() {
           type="button"
           className="btn btn-primary"
           style={{ width: '100%', height: 48, marginTop: 16, fontSize: 14.5 }}
-          onClick={() => setQrModalOpen(true)}
+          disabled={scanningQr}
+          onClick={() => void handleOpenQrScanner()}
           data-testid="pair-scan-qr-btn"
         >
           <Icon name="qr" size={18} />
