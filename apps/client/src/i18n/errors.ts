@@ -20,6 +20,33 @@ export function errorText(err: unknown, t: TranslateFn): string {
     if (code === 'CONCEPT_INCOMPLETE') return t('errConceptIncomplete');
     if (code === 'CAPABILITY_MISSING') return t('errCapabilityMissing');
     if (code === 'STALE_REVISION') return t('errStaleRevision');
+    if (code === 'ALBUM_OVER_CAPACITY') return t('errAlbumOverCapacity');
+    if (code === 'EXPORT_NOT_READY') return t('errExportNotReady');
+    if (code === 'PREFLIGHT_FAILED') {
+      const details = (
+        err.body as { error?: { details?: { failures?: Array<{ code?: unknown }> } } } | undefined
+      )?.error?.details;
+      const codes = new Set(
+        (Array.isArray(details?.failures) ? details.failures : [])
+          .map((f) => (typeof f?.code === 'string' ? f.code.toUpperCase() : ''))
+          .filter(Boolean),
+      );
+      if (codes.has('ALBUM_EMPTY') || codes.has('NO_ALBUMS_SELECTED')) {
+        return t('errExportEmptyAlbum');
+      }
+      if (codes.has('NO_CHAMPION') || codes.has('MISSING_GIF240') || codes.has('MISSING_GIF480')) {
+        return t('errExportSlotNotReady');
+      }
+      return t('errExportPreflightFailed');
+    }
+    if (
+      code === 'EXPORT_FAILED' ||
+      code === 'INVALID_ZIP' ||
+      code === 'SHA256_MISMATCH' ||
+      code === 'SHARE_FAILED'
+    ) {
+      return t('errExportFailed');
+    }
     if (code === 'ENGINE_OFFLINE') return t('errEngineOffline');
     if (code === 'EMAIL_BRIDGE_UNAVAILABLE') return t('errAgentChannelUnavailable');
     if (code === 'RATE_LIMITED') return t('errRateLimited');
@@ -53,6 +80,18 @@ export function errorText(err: unknown, t: TranslateFn): string {
   }
 
   if (err instanceof Error) {
+    const errCode = typeof (err as { code?: unknown }).code === 'string'
+      ? String((err as { code?: unknown }).code).toUpperCase()
+      : '';
+    if (
+      errCode === 'EXPORT_FAILED' ||
+      errCode === 'INVALID_ZIP' ||
+      errCode === 'SHA256_MISMATCH' ||
+      errCode === 'SHARE_FAILED' ||
+      errCode === 'SAVE_UNAVAILABLE'
+    ) {
+      return t('errExportFailed');
+    }
     const msg = err.message.toLowerCase();
     if (msg.includes('timeout') || msg.includes('timed out') || msg.includes('abort')) {
       return t('errTimeout');

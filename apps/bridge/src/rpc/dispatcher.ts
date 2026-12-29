@@ -173,6 +173,26 @@ export class RpcDispatcher {
       }
     }
 
+    // Mobile export follows the same Zero-QA + frictionless ZIP sharing UX: default opt-in
+    // `override_qa: true` and `allow_incomplete_meta: true` on `POST /api/exports` unless
+    // explicitly specified by the caller (physical blockers like empty/unchampioned slots still apply).
+    if (
+      entry.method === 'POST' &&
+      entry.pattern === '/api/exports' &&
+      cleanBody &&
+      typeof cleanBody === 'object' &&
+      !Array.isArray(cleanBody)
+    ) {
+      const bodyObj = cleanBody as Record<string, unknown>;
+      if (bodyObj.override_qa === undefined || bodyObj.allow_incomplete_meta === undefined) {
+        cleanBody = {
+          ...bodyObj,
+          ...(bodyObj.override_qa === undefined ? { override_qa: true } : {}),
+          ...(bodyObj.allow_incomplete_meta === undefined ? { allow_incomplete_meta: true } : {}),
+        };
+      }
+    }
+
     // Enforce optional hourly paid-call cap
     if (entry.paidEndpoint && !this.checkPaidCap(entry.pattern, cleanBody)) {
       return errorRes(429, 'CAP_EXCEEDED', 'Bridge hourly paid-call cap exceeded');

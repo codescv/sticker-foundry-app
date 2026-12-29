@@ -472,12 +472,16 @@ export interface AlbumArtItem {
 export interface ExportRecord {
   id: string;
   export_id?: string;
+  job_id?: string | null;
   album_id?: string;
   album_ids?: string[];
   state: 'queued' | 'running' | 'ready' | 'failed' | string;
+  progress?: number;
   filename?: string;
   bytes?: number;
   sha256?: string;
+  error_code?: string | null;
+  error_message?: string | null;
   created_at?: number | string;
 }
 

@@ -222,12 +222,19 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   async refreshAlbumData(aidArg) {
     const aid = aidArg ?? get().activeAlbumId;
     if (!aid) return;
+    const pid = get().activeProjectId;
     const api = getRuntime().api;
-    const [albumValidation, albumArt] = await Promise.all([
+    const [albumValidation, albumArt, albums] = await Promise.all([
       api.getAlbumValidation(aid).catch(() => null),
       api.getAlbumArt(aid).catch(() => [] as AlbumArtItem[]),
+      pid ? api.getAlbums(pid).catch(() => null) : Promise.resolve(null),
     ]);
-    set({ activeAlbumId: aid, albumValidation, albumArt });
+    set((s) => ({
+      activeAlbumId: aid,
+      albumValidation,
+      albumArt,
+      ...(albums ? { albums } : {}),
+    }));
   },
 
   async refreshThreads(pidArg) {

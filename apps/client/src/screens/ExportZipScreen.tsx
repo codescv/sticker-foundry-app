@@ -14,6 +14,7 @@ import {
   pickUnassignedSlots,
   type CopywriteSuggestions,
 } from '../net/albumHelpers';
+import { ApiError } from '../net/api';
 import { hasReadyStickerAsset } from '../net/batchProgress';
 import { getSlotCaption, getSlotName } from '../net/slotLabels';
 import type { AlbumArtItem, AlbumMeta, StickerSlot } from '../net/types';
@@ -41,6 +42,27 @@ const TERMINAL_JOB_STATES = new Set(['succeeded', 'failed', 'cancelled', 'interr
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function extractStaleRev(err: unknown): number | undefined {
+  if (!(err instanceof ApiError) || err.code.toUpperCase() !== 'STALE_REVISION') return undefined;
+  const details = (err.body as { error?: { details?: { rev?: unknown } } } | undefined)?.error?.details;
+  return typeof details?.rev === 'number' && Number.isFinite(details.rev) ? details.rev : undefined;
+}
+
+async function runWithRevRetry<T>(
+  initialRev: number | undefined,
+  fn: (rev: number | undefined) => Promise<T>,
+): Promise<T> {
+  try {
+    return await fn(initialRev);
+  } catch (err) {
+    const freshRev = extractStaleRev(err);
+    if (freshRev !== undefined && freshRev !== initialRev) {
+      return await fn(freshRev);
+    }
+    throw err;
+  }
 }
 
 function getSlotThumb(slot: StickerSlot): string | undefined {
@@ -157,14 +179,16 @@ export function ExportZipScreen() {
   }, [activeAlbum?.id, activeAlbum?.rev, designerProfile?.name, designerProfile?.bio]);
 
   const latestExport =
-    exportsList.find(
-      (e) =>
-        e.state === 'ready' &&
-        (e.album_id === activeAlbum?.id || e.album_ids?.includes(activeAlbum?.id || '')),
-    ) ??
-    exportsList.find((e) => e.state === 'ready') ??
-    exportsList[0] ??
-    null;
+    (activeAlbum
+      ? exportsList.find(
+          (e) =>
+            e.state === 'ready' &&
+            (e.album_id === activeAlbum.id || e.album_ids?.includes(activeAlbum.id)),
+        ) ??
+        exportsList.find(
+          (e) => e.album_id === activeAlbum.id || e.album_ids?.includes(activeAlbum.id),
+        )
+      : null) ?? null;
 
   const artByRole = useMemo(() => {
     const map = new Map<string, AlbumArtItem>();
@@ -350,21 +374,23 @@ export function ExportZipScreen() {
     try {
       const api = getRuntime().api;
       let rev = activeAlbum.rev;
-      if (draftSlotsCap !== activeCapacity) {
-        // If shrinking capacity from 24 to 16, save items first when current items exceed 16,
-        // or expand capacity first before adding >16 items.
-        if (draftSlotsCap > activeCapacity) {
-          const patched = await api.patchAlbum(activeAlbum.id, { rev, capacity: draftSlotsCap });
-          rev = patched?.rev ?? (rev !== undefined ? rev + 1 : undefined);
-        }
+      if (draftSlotsCap > activeCapacity) {
+        const patched = await runWithRevRetry(rev, (r) =>
+          api.patchAlbum(activeAlbum.id, { rev: r, capacity: draftSlotsCap }),
+        );
+        rev = patched?.rev ?? (rev !== undefined ? rev + 1 : undefined);
       }
-      const updated = await api.updateAlbumItems(activeAlbum.id, {
-        rev,
-        items: draftSlotIds.map((slot_id, idx) => ({ position: idx + 1, slot_id })),
-      });
+      const updated = await runWithRevRetry(rev, (r) =>
+        api.updateAlbumItems(activeAlbum.id, {
+          rev: r,
+          items: draftSlotIds.map((slot_id, idx) => ({ position: idx + 1, slot_id })),
+        }),
+      );
       rev = updated?.rev ?? (rev !== undefined ? rev + 1 : undefined);
       if (draftSlotsCap < activeCapacity) {
-        await api.patchAlbum(activeAlbum.id, { rev, capacity: draftSlotsCap });
+        await runWithRevRetry(rev, (r) =>
+          api.patchAlbum(activeAlbum.id, { rev: r, capacity: draftSlotsCap }),
+        );
       }
       void hapticSuccess();
       showToast(t('s6SlotsSavedToast', { count: draftSlotIds.length }), 'mint');
@@ -372,6 +398,9 @@ export function ExportZipScreen() {
       await refreshProjectData(activeProjectId);
       await refreshAlbumData(activeAlbum.id);
     } catch (err) {
+      if (err instanceof ApiError && err.code.toUpperCase() === 'STALE_REVISION') {
+        void refreshProjectData(activeProjectId);
+      }
       showToast(errorText(err, t), 'danger');
     } finally {
       setSavingSlots(false);
@@ -445,12 +474,12 @@ export function ExportZipScreen() {
           ...(editDesignerName ? { designer_name: editDesignerName } : {}),
           ...(editDesignerBio ? { designer_bio: editDesignerBio } : {}),
         };
-        await api
-          .patchAlbum(activeAlbum.id, {
-            rev: activeAlbum.rev,
+        await runWithRevRetry(activeAlbum.rev, (r) =>
+          api.patchAlbum(activeAlbum.id, {
+            rev: r,
             meta: nextMeta,
-          })
-          .catch(() => undefined);
+          }),
+        ).catch(() => undefined);
 
         void hapticSuccess();
         showToast(t('s6WechatPackDoneToast'), 'mint');
@@ -487,20 +516,22 @@ export function ExportZipScreen() {
         designer_name: editDesignerName.trim(),
         designer_bio: editDesignerBio.trim(),
       };
-      await api.patchAlbum(activeAlbum.id, {
-        rev: activeAlbum.rev,
-        title: editTitle.trim() || activeAlbum.title || '第1弹',
-        capacity: editCapacity,
-        meta: nextMeta,
-      });
+      await runWithRevRetry(activeAlbum.rev, (r) =>
+        api.patchAlbum(activeAlbum.id, {
+          rev: r,
+          title: editTitle.trim() || activeAlbum.title || '第1弹',
+          capacity: editCapacity,
+          meta: nextMeta,
+        }),
+      );
       if (editDesignerName.trim() || editDesignerBio.trim()) {
-        await api
-          .updateDesignerProfile(activeProjectId, {
+        await runWithRevRetry(designerProfile?.rev, (r) =>
+          api.updateDesignerProfile(activeProjectId, {
             name: editDesignerName.trim(),
             bio: editDesignerBio.trim(),
-            rev: designerProfile?.rev,
-          })
-          .catch(() => undefined);
+            rev: r,
+          }),
+        ).catch(() => undefined);
       }
       void hapticSuccess();
       showToast(t('s6CopySavedToast'), 'mint');
@@ -567,22 +598,44 @@ export function ExportZipScreen() {
     }
   };
 
+  const pollExportUntilReady = async (exportId: string, timeoutMs = 90_000) => {
+    const api = getRuntime().api;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline && mountedRef.current) {
+      const rec = await api.getExport(exportId).catch(() => null);
+      if (rec) {
+        if (rec.state === 'ready') return rec;
+        if (rec.state === 'failed') {
+          throw new ApiError(
+            500,
+            rec.error_code || 'EXPORT_FAILED',
+            rec.error_message || 'Export packaging failed',
+          );
+        }
+      }
+      await sleep(700);
+    }
+    throw new ApiError(504, 'RPC_TIMEOUT', 'Export packaging timed out');
+  };
+
   const handleExportZip = async (mode: ExportMode) => {
-    if (!activeAlbum || exportingMode || exportLockRef.current) return;
+    if (!activeAlbum || !activeProjectId || exportingMode || exportLockRef.current) return;
     exportLockRef.current = true;
     setExportingMode(mode);
     try {
       const api = getRuntime().api;
-      let targetExportId = latestExport?.state === 'ready' ? latestExport.id : undefined;
-
-      if (!targetExportId && activeProjectId) {
-        const created = await api.createExport(activeProjectId, activeAlbum.id);
-        targetExportId = created.export_id || created.id;
-        await refreshProjectData(activeProjectId);
-      }
+      const created = await api.createExport(activeProjectId, activeAlbum.id);
+      const targetExportId = created.export_id || created.id;
       if (!targetExportId) {
-        throw new Error('No ready export available');
+        throw new ApiError(500, 'EXPORT_FAILED', 'No export ID returned');
       }
+
+      if (created.state !== 'ready') {
+        await pollExportUntilReady(targetExportId, 90_000);
+      }
+      if (!mountedRef.current) return;
+
+      void refreshProjectData(activeProjectId);
 
       const signed = await api.getSignedExportDownload(targetExportId);
       const res = await downloadAndExportZip({
@@ -597,10 +650,18 @@ export function ExportZipScreen() {
         showToast(t('s6ExportReadyToast'), 'mint');
       }
     } catch (err) {
-      showToast(errorText(err, t), 'danger');
+      const code =
+        err && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'string'
+          ? String((err as { code?: unknown }).code).toUpperCase()
+          : '';
+      if (mountedRef.current && code !== 'CANCELLED') {
+        showToast(errorText(err, t), 'danger');
+      }
     } finally {
       exportLockRef.current = false;
-      setExportingMode(null);
+      if (mountedRef.current) {
+        setExportingMode(null);
+      }
     }
   };
 

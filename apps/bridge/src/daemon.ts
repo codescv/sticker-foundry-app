@@ -377,13 +377,25 @@ export class BridgeDaemon {
         try {
           resPayload = await this.dispatcher.dispatch(reqPayload, deviceId);
           if (resPayload.status >= 400) {
-            const errObj = (resPayload.body as { error?: { code?: unknown } } | undefined)?.error;
+            const errObj = (resPayload.body as {
+              error?: { code?: unknown; details?: { failures?: Array<{ field?: unknown; code?: unknown }> } };
+            } | undefined)?.error;
             const errCode = typeof errObj?.code === 'string' ? errObj.code : undefined;
+            const rawFailures = Array.isArray(errObj?.details?.failures) ? errObj.details.failures : [];
+            const failureCodes = rawFailures
+              .slice(0, 8)
+              .map((f) => {
+                const field = typeof f?.field === 'string' ? f.field : '';
+                const code = typeof f?.code === 'string' ? f.code : '';
+                return field && code ? `${field}:${code}` : code || field;
+              })
+              .filter(Boolean);
             this.log.warn('rpc returned error response', {
               method: reqPayload?.method,
               path: typeof reqPayload?.path === 'string' ? reqPayload.path.split('?')[0] : undefined,
               status: resPayload.status,
               ...(errCode ? { code: errCode } : {}),
+              ...(failureCodes.length > 0 ? { failure_codes: failureCodes } : {}),
             });
           }
         } catch (err) {

@@ -861,7 +861,21 @@ export class StudioApiClient {
       method: 'POST',
       path: '/api/exports',
       headers: { 'idempotency-key': newIdempotencyKey() },
-      body: { project_id: projectId, album_ids: [albumId], kind: 'wechat_album' },
+      body: {
+        project_id: projectId,
+        album_ids: [albumId],
+        kind: 'wechat_album',
+        override_qa: true,
+        allow_incomplete_meta: true,
+      },
+    });
+    return 'export' in data && data.export ? data.export : (data as ExportRecord);
+  }
+
+  async getExport(exportId: string): Promise<ExportRecord> {
+    const { data } = await this.call<ExportRecord | { export: ExportRecord }>({
+      method: 'GET',
+      path: `/api/exports/${encodeURIComponent(exportId)}`,
     });
     return 'export' in data && data.export ? data.export : (data as ExportRecord);
   }

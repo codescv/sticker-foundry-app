@@ -1484,4 +1484,52 @@ echo "---END---" >> "${logPath}"
       .filter((t) => t.scope === 'slot' && t.summary.includes('Make character 10% bigger'));
     expect(pendingForAll.map((t) => t.slot_id).sort()).toEqual(['slot_01', 'slot_02', 'slot_03', 'slot_04']);
   });
+
+  it('defaults override_qa and allow_incomplete_meta on POST /api/exports unless explicitly set', async () => {
+    const seenBodies: Array<Record<string, unknown>> = [];
+    const mock = createMockStudioAdapter();
+    const wrappedStudio = {
+      ...mock,
+      async dispatch(req: Parameters<typeof mock.dispatch>[0]) {
+        if (req.method === 'POST' && req.pathname === '/api/exports' && req.body && typeof req.body === 'object') {
+          seenBodies.push(req.body as Record<string, unknown>);
+        }
+        return mock.dispatch(req);
+      },
+    };
+    const dispatcher = new RpcDispatcher({
+      studio: wrappedStudio,
+      bridgeHandler: async () => ({ status: 404, body: { ok: false, error: { code: 'NOT_FOUND', message: 'nope' } } }),
+    });
+
+    const defRes = await dispatcher.dispatch(
+      {
+        method: 'POST',
+        path: '/api/exports',
+        body: { project_id: mock.defaultProjectId, kind: 'wechat_album', album_ids: ['alb_01'] },
+      },
+      'dev_export_01',
+    );
+    expect(defRes.status).toBe(202);
+    expect(seenBodies[0]?.override_qa).toBe(true);
+    expect(seenBodies[0]?.allow_incomplete_meta).toBe(true);
+
+    const explicitRes = await dispatcher.dispatch(
+      {
+        method: 'POST',
+        path: '/api/exports',
+        body: {
+          project_id: mock.defaultProjectId,
+          kind: 'wechat_album',
+          album_ids: ['alb_01'],
+          override_qa: false,
+          allow_incomplete_meta: false,
+        },
+      },
+      'dev_export_01',
+    );
+    expect(explicitRes.status).toBe(202);
+    expect(seenBodies[1]?.override_qa).toBe(false);
+    expect(seenBodies[1]?.allow_incomplete_meta).toBe(false);
+  });
 });
