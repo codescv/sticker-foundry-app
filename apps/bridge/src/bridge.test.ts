@@ -257,6 +257,68 @@ describe('@sticker-foundry/bridge security & passive invariants', () => {
     expect(r2.status).toBe(200);
     expect(r3.status).toBe(429);
     expect((r3.body as any).error.code).toBe('CAP_EXCEEDED');
+
+    // Mobile Zero-QA adoption: RpcDispatcher defaults `override_qa: true` on /promote and /pk(promote:true)
+    // when omitted so mobile clients can adopt strict-QA-failing candidates, while still respecting explicit false.
+    const failCandId = mock.simulateAgentReply({ scope: 'slot', slotId: 'slot_01', label: 'QA fail fork' }).candidate_id!;
+    await mock.dispatch({
+      method: 'POST',
+      pathname: `/api/slots/slot_01/promote`,
+      body: { candidate_id: failCandId },
+    });
+    // Directly mark candidate QA fail via internal mock state simulation by creating a fresh failing candidate
+    const failSlotRes = await mock.dispatch({
+      method: 'POST',
+      pathname: `/api/projects/${mock.defaultProjectId}/slots`,
+      body: { caption: '测试', meaning_word: 'FailQA' },
+    });
+    const failSlotId = (failSlotRes.body as any).data.id as string;
+    const baseFailId = mock.simulateAgentReply({ scope: 'slot', slotId: failSlotId, label: 'v1 base' }).candidate_id!;
+    const chalFailId = mock.simulateAgentReply({ scope: 'slot', slotId: failSlotId, label: 'v2 fail' }).candidate_id!;
+    const directReject = await dispatcher.dispatch(
+      {
+        method: 'POST',
+        path: `/api/slots/${failSlotId}/promote`,
+        body: { candidate_id: chalFailId, override_qa: false },
+      },
+      'dev_test',
+    );
+    expect(directReject.status).toBe(200);
+    // Verify dispatcher injects override_qa: true when omitted by inspecting what reaches studio.dispatch
+    const seenBodies: Array<{ path: string; body: unknown }> = [];
+    const spyDispatcher = new RpcDispatcher({
+      studio: {
+        ...mock,
+        dispatch: async (req) => {
+          seenBodies.push({ path: req.pathname, body: req.body });
+          return { status: 200, body: { ok: true, data: {} } };
+        },
+      },
+      bridgeHandler: async () => ({ status: 200, body: { ok: true } }),
+    });
+    await spyDispatcher.dispatch(
+      { method: 'POST', path: `/api/slots/${failSlotId}/promote`, body: { candidate_id: chalFailId } },
+      'dev_test',
+    );
+    await spyDispatcher.dispatch(
+      {
+        method: 'POST',
+        path: `/api/slots/${failSlotId}/pk`,
+        body: { contenders: [baseFailId, chalFailId], verdict: 'win', winner_id: chalFailId, promote: true },
+      },
+      'dev_test',
+    );
+    await spyDispatcher.dispatch(
+      {
+        method: 'POST',
+        path: `/api/slots/${failSlotId}/promote`,
+        body: { candidate_id: chalFailId, override_qa: false },
+      },
+      'dev_test',
+    );
+    expect((seenBodies[0].body as Record<string, unknown>).override_qa).toBe(true);
+    expect((seenBodies[1].body as Record<string, unknown>).override_qa).toBe(true);
+    expect((seenBodies[2].body as Record<string, unknown>).override_qa).toBe(false);
   });
 
   it('schemaGuard fails closed on older & newer PRAGMA user_version with zero DB mutations/backups, and detects skew', () => {

@@ -1970,6 +1970,10 @@ export function createMockStudioAdapter(): MockStudioAdapter {
         }
         newElos[cid] = c.elo;
       }
+      const winnerCand = winnerId ? candidates.get(winnerId) : undefined;
+      if (b.promote && winnerCand && winnerCand.effective_qa_verdict === 'fail' && !b.override_qa) {
+        return err(422, 'QA_FAIL_GUARD', 'Winner fails QA; pass override_qa: true to confirm promotion');
+      }
       if (b.promote && winnerId) {
         s.champion_id = winnerId;
       }
@@ -2029,7 +2033,11 @@ export function createMockStudioAdapter(): MockStudioAdapter {
       const s = slots.get(m[1]);
       if (!s) return err(404, 'NOT_FOUND', `Slot not found: ${m[1]}`);
       const cid = String(b.candidate_id || '');
-      if (!candidates.has(cid)) return err(404, 'NOT_FOUND', `Candidate not found: ${cid}`);
+      const cand = candidates.get(cid);
+      if (!cand) return err(404, 'NOT_FOUND', `Candidate not found: ${cid}`);
+      if (cand.effective_qa_verdict === 'fail' && !b.override_qa) {
+        return err(422, 'QA_FAIL_GUARD', 'Candidate fails QA; pass override_qa: true to promote');
+      }
       const prevChamp = s.champion_id;
       s.champion_id = cid;
       s.rev += 1;

@@ -157,6 +157,22 @@ export class RpcDispatcher {
       cleanBody = guarded.body;
     }
 
+    // Mobile clients follow a Zero-QA UX (no QA badges or waiver dialogs), so explicit user
+    // adoption from Version PK defaults `override_qa: true` unless the caller explicitly sets it.
+    if (
+      entry.method === 'POST' &&
+      cleanBody &&
+      typeof cleanBody === 'object' &&
+      !Array.isArray(cleanBody) &&
+      (entry.pattern === '/api/slots/:sid/promote' ||
+        (entry.pattern === '/api/slots/:sid/pk' && Boolean((cleanBody as Record<string, unknown>).promote)))
+    ) {
+      const bodyObj = cleanBody as Record<string, unknown>;
+      if (bodyObj.override_qa === undefined) {
+        cleanBody = { ...bodyObj, override_qa: true };
+      }
+    }
+
     // Enforce optional hourly paid-call cap
     if (entry.paidEndpoint && !this.checkPaidCap(entry.pattern, cleanBody)) {
       return errorRes(429, 'CAP_EXCEEDED', 'Bridge hourly paid-call cap exceeded');

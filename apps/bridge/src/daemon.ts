@@ -376,6 +376,16 @@ export class BridgeDaemon {
         let resPayload;
         try {
           resPayload = await this.dispatcher.dispatch(reqPayload, deviceId);
+          if (resPayload.status >= 400) {
+            const errObj = (resPayload.body as { error?: { code?: unknown } } | undefined)?.error;
+            const errCode = typeof errObj?.code === 'string' ? errObj.code : undefined;
+            this.log.warn('rpc returned error response', {
+              method: reqPayload?.method,
+              path: typeof reqPayload?.path === 'string' ? reqPayload.path.split('?')[0] : undefined,
+              status: resPayload.status,
+              ...(errCode ? { code: errCode } : {}),
+            });
+          }
         } catch (err) {
           this.log.error('rpc dispatch threw unexpectedly', {
             path: reqPayload?.path,

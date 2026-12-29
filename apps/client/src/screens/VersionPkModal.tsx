@@ -100,20 +100,21 @@ export function VersionPkModal({ slotId, leftId, rightId }: VersionPkModalProps)
       const api = getRuntime().api;
       let pkId: string | undefined;
       try {
-        const contenders = [winner.id, ...(loser?.id ? [loser.id] : [])];
+        const contenders = [...new Set([winner.id, ...(loser?.id ? [loser.id] : [])])];
         if (contenders.length >= 2) {
           const res = await api.submitPkVote(slotId, {
             contenders,
             verdict: 'win',
             winner_id: winner.id,
             promote: true,
+            override_qa: true,
           });
           pkId = res?.match_id || res?.pk_id || res?.id;
         } else {
-          await api.promoteCandidate(slotId, winner.id);
+          await api.promoteCandidate(slotId, winner.id, { override_qa: true });
         }
       } catch {
-        await api.promoteCandidate(slotId, winner.id);
+        await api.promoteCandidate(slotId, winner.id, { override_qa: true });
       }
 
       void hapticSuccess();

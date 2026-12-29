@@ -570,7 +570,13 @@ export class StudioApiClient {
 
   async submitPkVote(
     sid: string,
-    payload: { contenders: string[]; verdict: 'win' | 'tie' | 'all_bad'; winner_id?: string; promote?: boolean },
+    payload: {
+      contenders: string[];
+      verdict: 'win' | 'tie' | 'all_bad';
+      winner_id?: string;
+      promote?: boolean;
+      override_qa?: boolean;
+    },
   ): Promise<{ match_id?: string; pk_id?: string; id?: string }> {
     const { data } = await this.call<{ match_id?: string; pk_id?: string; id?: string }>({
       method: 'POST',
@@ -580,11 +586,18 @@ export class StudioApiClient {
     return data;
   }
 
-  async promoteCandidate(sid: string, candidateId: string): Promise<unknown> {
+  async promoteCandidate(
+    sid: string,
+    candidateId: string,
+    opts?: { override_qa?: boolean },
+  ): Promise<unknown> {
     const { data } = await this.call({
       method: 'POST',
       path: `/api/slots/${encodeURIComponent(sid)}/promote`,
-      body: { candidate_id: candidateId },
+      body: {
+        candidate_id: candidateId,
+        ...(opts?.override_qa !== undefined ? { override_qa: opts.override_qa } : {}),
+      },
     });
     return data;
   }
