@@ -225,6 +225,13 @@ export interface SlotCandidate {
       size_scale?: number;
       anim?: CaptionAnim;
       band_top_480?: number;
+      style?: {
+        fill?: string;
+        stroke?: string;
+        stroke_px_960?: number;
+        band_top_480?: number;
+        fonts?: string[];
+      };
     };
   };
 }

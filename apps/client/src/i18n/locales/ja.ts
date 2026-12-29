@@ -417,7 +417,7 @@ export const ja: I18nDict = {
   s4ScaleLabel: '倍率',
   s4OffsetLabel: '位置',
   s4CaptionTitle: 'キャプション文字',
-  s4CaptionFontNote: 'ZCOOLKuaiLe・濃茶フチ取り',
+  s4CaptionFontNote: '龍珠体・朱赤×白フチ',
   s4CaptionEnabled: '文字を表示',
   s4CaptionTextPlaceholder: 'スタンプ文字（最大40文字）',
   s4CaptionSizeLabel: '大きさ',

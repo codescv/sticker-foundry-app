@@ -415,7 +415,7 @@ export const zhCN = {
   s4ScaleLabel: '缩放',
   s4OffsetLabel: '偏移',
   s4CaptionTitle: '文字字幕',
-  s4CaptionFontNote: '站酷快乐体 · 深棕描边',
+  s4CaptionFontNote: '龙珠体 · 朱红白边',
   s4CaptionEnabled: '显示字幕',
   s4CaptionTextPlaceholder: '输入贴纸文字（最多 40 字）',
   s4CaptionSizeLabel: '字号',

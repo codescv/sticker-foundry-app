@@ -417,7 +417,7 @@ export const en: I18nDict = {
   s4ScaleLabel: 'Scale',
   s4OffsetLabel: 'Offset',
   s4CaptionTitle: 'Caption',
-  s4CaptionFontNote: 'ZCOOLKuaiLe · Cocoa Stroke',
+  s4CaptionFontNote: 'LongZhuTi · Vermilion & White Stroke',
   s4CaptionEnabled: 'Show Caption',
   s4CaptionTextPlaceholder: 'Sticker caption (max 40 chars)',
   s4CaptionSizeLabel: 'Size',

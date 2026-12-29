@@ -206,6 +206,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
       .catch(() => undefined);
 
     if (typeof document !== 'undefined' && document.fonts?.load) {
+      void document.fonts.load('400 48px LongZhuTi').catch(() => undefined);
       void document.fonts.load('400 48px ZCOOLKuaiLe').catch(() => undefined);
     }
     return () => {
@@ -254,15 +255,21 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
         const fontSize = Math.max(24, Math.round(baseFont * curDraft.caption_size_scale));
         const yPos = curDraft.caption_y_480;
 
+        const capStyle = candidate?.recipe?.caption?.style;
+        const primaryFontFile = capStyle?.fonts?.[0] ?? '';
+        const fontFamily = primaryFontFile.startsWith('ZCOOLKuaiLe') ? 'ZCOOLKuaiLe' : 'LongZhuTi';
+        const capFill = capStyle?.fill || '#DC3C22';
+        const capStroke = capStyle?.stroke || '#FFFFFF';
+
         ctx.save();
-        ctx.font = `400 ${fontSize}px 'ZCOOLKuaiLe', 'Noto Sans SC', sans-serif`;
+        ctx.font = `400 ${fontSize}px '${fontFamily}', 'Noto Sans SC', sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
         ctx.lineWidth = Math.max(7, Math.round(fontSize * 0.16));
-        ctx.strokeStyle = '#381D15';
-        ctx.fillStyle = '#FFF7E8';
+        ctx.strokeStyle = capStroke;
+        ctx.fillStyle = capFill;
 
         const phase = ((now - startMs) % cycleMs) / cycleMs;
         const frameIdx = Math.floor(phase * frameCount);
@@ -351,7 +358,7 @@ export function FineTuneScreen({ slotId, candidateId: initialCandidateId }: Fine
 
     rafId = requestAnimationFrame(drawOverlay);
     return () => cancelAnimationFrame(rafId);
-  }, [showGuides, baseRecipe, draft, capDirty]);
+  }, [showGuides, baseRecipe, draft, capDirty, candidate]);
 
   // 1-finger drag + 2-finger pinch pointer gesture handlers
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
